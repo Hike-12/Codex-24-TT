@@ -9,18 +9,25 @@ export const halfLength = 1.37;
 export const tableSurface = 0;
 export const radius = 0.028;
 export const paddleZ = 1.32;
+export const paddleScale = 1.07;
+export const gripAngle = 1.1;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 function paddle(side: Side) {
   return {
-    x: side * 0.28, y: 0.16, z: side * paddleZ,
-    target: side * 0.28, vx: 0, pitch: 0, yaw: 0, roll: -side * 0.45,
+    x: side * 0.28, y: 0.21, z: side * paddleZ,
+    target: side * 0.28, vx: 0, pitch: 0, yaw: 0, roll: -side * gripAngle,
     tilt: 0, turn: 0, lean: 0, smash: 0, swing: 0,
     height: 0, depth: 0, swingSpeed: 0, phone: false,
   };
 }
 
 export type Paddle = ReturnType<typeof paddle>;
+
+export function racketPitch(p: Paddle, side: Side) {
+  if (p.phone) return p.pitch;
+  return side === 1 ? p.pitch - p.swing * 0.4 : -p.pitch + p.swing * 0.48;
+}
 
 function match() {
   return {

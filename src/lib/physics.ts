@@ -1,6 +1,6 @@
 import { moveBot, planReturn } from "./aiBot";
 import {
-  clamp, halfLength, halfWidth, paddleZ, radius,
+  clamp, gripAngle, halfLength, halfWidth, paddleScale, paddleZ, racketPitch, radius, tableSurface,
   type Game, type Paddle, type Side, type Sound,
 } from "./gameRef";
 
@@ -60,9 +60,22 @@ export function serve(g: Game) {
   if (side === 1 && g.role === "solo") planReturn(g);
 }
 
+// Project the blade and grip onto world Y using the same XYZ rotation as the
+// mesh. Use the larger blade on both ends so host and guest agree on contact.
+export function racketFloor(p: Paddle, side: Side) {
+  const pitch = racketPitch(p, side);
+  const a = Math.cos(pitch), b = Math.sin(pitch) * Math.sin(p.yaw);
+  const c = Math.cos(p.roll), s = Math.sin(p.roll);
+  const x = b * c - a * s, y = a * c + b * s, z = -Math.sin(pitch) * Math.cos(p.yaw);
+  const blade = 0.12 * Math.hypot(x, y) + 0.026 * Math.abs(z);
+  const grip = 0.028 * Math.abs(x) + Math.max(0.282 * y, 0.099 * y) + Math.max(0.013 * z, -0.039 * z);
+  return tableSurface + 0.004 + paddleScale * Math.max(blade, grip);
+}
+
 function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
+  const center = p.phone ? 0.225 : 0.18;
   // Settle hand tremor gently, but catch up within a few frames on a stroke.
-  const change = Math.max(Math.abs(p.target - p.x), Math.abs(0.155 + p.height - p.y),
+  const change = Math.max(Math.abs(p.target - p.x), Math.abs(center + p.height - p.y),
     Math.abs(paddleZ + p.depth - side * p.z));
   const follow = p.phone ? 1 - Math.exp(-(38 + Math.min(65, change * 950)) * dt) : 38 * dt;
   if (p.phone) {
@@ -78,15 +91,15 @@ function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
     const pitch = p.tilt * 0.46 - 0.15 + p.swingSpeed * 0.08;
     p.pitch += (side * pitch - p.pitch) * follow;
     p.yaw += (p.turn - side * 0.22 - p.yaw) * follow;
-    p.roll += (side * (p.lean - 0.5) - p.roll) * follow;
+    p.roll += (side * (p.lean - gripAngle) - p.roll) * follow;
   } else {
     p.pitch += (side * (p.tilt * 0.45 - 0.15) - p.pitch) * dt * 20;
     p.yaw = side * (-0.22 - p.vx * 0.06);
-    p.roll = -side * 0.5 + p.vx * 0.048;
+    p.roll = -side * gripAngle + p.vx * 0.048;
   }
   const lift = p.phone ? p.height : 0.065 * p.swing + (p.smash > 0 ? 0.045 : 0);
-  const reach = p.phone ? p.depth - 0.075 * Math.max(0, (p.smash - 0.16) / 0.16) : -p.swing * 0.115;
-  p.y += (0.155 + lift - p.y) * follow;
+  const reach = p.phone ? p.depth : -p.swing * 0.115;
+  p.y = Math.max(racketFloor(p, side), p.y + (center + lift - p.y) * follow);
   p.z += (side * (paddleZ + reach) - p.z) * follow;
 }
 
@@ -98,7 +111,7 @@ function returnShot(g: Game, side: Side, paddle: Paddle) {
     : side < 0 && g.role === "solo" ? g.botAim
     : clamp(offset * 0.49 + clamp(paddle.vx, -6, 6) * 0.1 - paddle.x * 0.32, -0.59, 0.59);
   const baseSpeed = smash ? 5.5 : 3.15 + Math.min(g.rally * 0.075, 0.67);
-  const speed = baseSpeed + Math.max(0, paddle.swingSpeed) * 0.32;
+  const speed = baseSpeed + Math.abs(paddle.swingSpeed) * 0.32;
   const flight = (Math.abs(b.z) + (smash ? 1.02 : 0.84)) / speed;
   b.spin = paddle.tilt * 2.25 + (smash ? 1.6 : 0);
   b.curve = clamp(paddle.vx * 0.52, -1.7, 1.7);
@@ -170,7 +183,7 @@ function simulateBall(g: Game, dt: number, previousZ: number, previousY: number)
     const paddleX = p.x - p.vx * dt * (1 - t);
     const paddleY = previousY + (p.y - previousY) * t;
     const phone = side === 1 ? g.racket : p.phone;
-    const swung = !phone || p.smash > 0 || p.swingSpeed > 0.18;
+    const swung = !phone || p.smash > 0 || p.swingSpeed > 0.18 || p.swingSpeed < -0.55;
     if (swung && Math.abs(hitX - paddleX) <= 0.215 && Math.abs(hitY - paddleY) <= 0.255) {
       b.x = hitX;
       b.y = hitY;

@@ -10,7 +10,7 @@ function deadzone(value: number, radius: number) {
   return Math.sign(value) * Math.max(0, Math.abs(value) - radius);
 }
 
-export function useGyroPaddle(onSwing?: () => void) {
+export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
   const [mode, setMode] = useState<Mode>("pointer");
   const active = useRef(false);
   const neutral = useRef<Quaternion | null>(null);
@@ -71,21 +71,26 @@ export function useGyroPaddle(onSwing?: () => void) {
     const toward = new Vector3();
     let lastFlick = -Infinity;
     let lastMotion = 0;
+    let still = 0;
+    let leanGesture = false;
     let turn = 0, lean = 0, vertical = 0;
     let angle = 0, cos = 1, sin = 0;
     function updatePaddle() {
       const paddle = gameStateRef.current.playerPaddle;
-      // Blend twists and side leans continuously even when they oppose each other.
-      const weight = turn * turn + lean * lean;
-      const lateral = weight ? (turn ** 3 + lean ** 3) / weight : 0;
+      // Opposing components of a diagonal turn used to cancel completely.
+      // Keep the same steering axis until the wrist returns near center.
+      if (Math.abs(leanGesture ? lean : turn) < 0.025 || turn * lean > 0) {
+        leanGesture = Math.abs(lean) > Math.abs(turn);
+      }
+      const lateral = leanGesture ? lean : turn;
       // About 15 degrees from the calibrated grip reaches either sideline.
-      paddle.target = clamp(lateral * (onSwing ? 3.2 : 2.4) + offset.x, -0.82, 0.82);
+      paddle.target = clamp(lateral * (onSwing ? 3.2 : 2.4) + offset.x + velocity.x * 0.045, -0.82, 0.82);
       paddle.tilt = clamp(vertical / 0.46, -1, 1);
       if (!onSwing) return;
       paddle.turn = clamp(turn, -1, 1);
       paddle.lean = clamp(lean, -1, 1);
       paddle.height = clamp(vertical * 0.38 + offset.y, -0.11, 0.24);
-      paddle.depth = clamp(vertical * 0.24 + offset.z, -0.23, 0.16);
+      paddle.depth = clamp(vertical * 0.24 + offset.z + velocity.z * 0.025, -0.23, 0.16);
       paddle.swingSpeed = clamp(-velocity.z, -3, 3);
     }
     function trackPose() {
@@ -100,6 +105,8 @@ export function useGyroPaddle(onSwing?: () => void) {
         velocity.set(0, 0, 0);
         offset.set(0, 0, 0);
         lastMotion = 0;
+        still = 0;
+        leanGesture = false;
         angle = rotation;
         cos = Math.cos(angle * rad);
         sin = Math.sin(angle * rad);
@@ -146,8 +153,8 @@ export function useGyroPaddle(onSwing?: () => void) {
         }
       }
       if (!neutral.current || !a || (a.x == null && a.y == null && a.z == null)) return;
-      // Integrate only short, gravity-free strokes in the calibrated frame.
-      // Damping returns the estimate to neutral instead of accumulating drift.
+      // Stop integration across sensor gaps. At rest zero the velocity, not
+      // the position, so finishing a stroke doesn't spring the racket back.
       const gap = (event.timeStamp - lastMotion) / 1000;
       if (gap > 0.15) {
         velocity.set(0, 0, 0);
@@ -163,15 +170,20 @@ export function useGyroPaddle(onSwing?: () => void) {
         deadzone(acceleration.dot(toward), 0.14),
       );
       if (onSwing) {
-        velocity.multiplyScalar(Math.exp(-5 * dt)).addScaledVector(acceleration, dt).clampLength(0, 3);
-        offset.multiplyScalar(Math.exp(-4 * dt)).addScaledVector(velocity, dt * 2);
-        offset.x += velocity.x * dt * 2;
-        offset.clampLength(0, 0.4);
+        still = acceleration.lengthSq() < 0.05 ? still + dt : 0;
+        if (still >= 0.08) velocity.set(0, 0, 0);
+        else velocity.multiplyScalar(Math.exp(-0.7 * dt)).addScaledVector(acceleration, dt).clampLength(0, 3);
+        offset.x = clamp(offset.x + velocity.x * dt * 3, -0.82, 0.82);
+        offset.y = clamp(offset.y + velocity.y * dt * 1.6, -0.11, 0.24);
+        offset.z = clamp(offset.z + velocity.z * dt * 1.6, -0.23, 0.16);
         updatePaddle();
       }
-      if (acceleration.z > (onSwing ? -4 : -6) || event.timeStamp - lastFlick < 260) return;
+      const forward = acceleration.z <= (onSwing ? -4 : -6);
+      const reverse = velocity.z > 0.65 || Math.abs(velocity.x) > 0.95;
+      if ((!forward && !reverse) || event.timeStamp - lastFlick < 240) return;
       lastFlick = event.timeStamp;
-      (onSwing ?? armSmash)();
+      if (onSwing) onSwing(!forward);
+      else armSmash();
     }
     window.addEventListener("deviceorientation", orient);
     window.addEventListener("devicemotion", move);

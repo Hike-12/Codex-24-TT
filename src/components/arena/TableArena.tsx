@@ -25,7 +25,7 @@ function CourtView({ demo, racket }: ViewProps) {
     camera.rotation.set(-pitch, 0, 0);
     const nearDepth = (distance - halfLength) * Math.cos(pitch) + height * Math.sin(pitch);
     // Keep the blade visible at full sideways reach, raised and pulled back.
-    const closest = (distance - paddleZ - 0.16) * Math.cos(pitch) + (height - 0.395) * Math.sin(pitch);
+    const closest = (distance - paddleZ - 0.16) * Math.cos(pitch) + (height - 0.465) * Math.sin(pitch);
     const field = Math.max(0.385, halfWidth / (nearDepth * aspect * 0.93),
       racket && !demo ? (0.82 + 0.14) / (closest * aspect) : 0);
     camera.fov = 2 * Math.atan(field) * 180 / Math.PI;

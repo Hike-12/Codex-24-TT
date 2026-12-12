@@ -33,8 +33,8 @@ export function markReady(mode: Mode = "match") {
   send(mode, "ready");
 }
 
-export function swingRacket() {
-  send("racket", "swing");
+export function swingRacket(reverse = false) {
+  send("racket", reverse ? "reverse" : "swing");
 }
 
 // Send contact immediately on the reliable channel, independently of snapshots.
@@ -311,8 +311,8 @@ export async function openRoom(
           if (session.stopStream) ready();
         }
         if (racket) {
-          if (action === "swing" && session.ready && session.stopStream && g.role !== "demo") {
-            if (g.phase === "ready" && g.server === 1) command("serve");
+          if ((action === "swing" || action === "reverse") && session.ready && session.stopStream && g.role !== "demo") {
+            if (action === "swing" && g.phase === "ready" && g.server === 1) command("serve");
             else if (g.phase === "rally") armSmash();
           }
           return;
