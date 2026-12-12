@@ -13,6 +13,7 @@ type Props = {
   setDifficulty: (level: Difficulty) => void;
   start: () => void;
   pair: () => void;
+  racket: boolean;
   connect: (room: string | null) => void;
   switchMode: (tab: "ai" | "online") => void;
   roomCode: string;
@@ -24,7 +25,7 @@ const levels = [
   { value: "pro", label: "Pro", Icon: SignalHigh },
 ] as const;
 
-export function Lobby({ state, difficulty, setDifficulty, start, pair, connect, switchMode, roomCode }: Props) {
+export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, connect, switchMode, roomCode }: Props) {
   const [code, setCode] = useState("");
   const [copy, setCopy] = useState<"copied" | "manual" | null>(null);
   const help = useRef<HTMLDialogElement>(null);
@@ -94,6 +95,8 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, connect, 
                 <button className="secondary" disabled={code.length !== 4}>Join room<ArrowRight /></button>
               </div>
             </form>
+            {racket ? <p role="status">Phone paired</p> :
+              <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
           </div>
         )}
       </section>

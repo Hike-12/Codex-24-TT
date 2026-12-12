@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
@@ -22,6 +23,7 @@ export default function Game() {
   const [roomCode, setRoomCode] = useState("");
   const [remoteReady, setRemoteReady] = useState(false);
   const [racket, setRacket] = useState(false);
+  const [phoneCode, setPhoneCode] = useState("");
   const [pairError, setPairError] = useState("");
   const [copied, setCopied] = useState(false);
   const [sound, setAudio] = useState(true);
@@ -37,6 +39,8 @@ export default function Game() {
 
   function back(tab: "ai" | "online") {
     disableGyro();
+    setPairError("");
+    leaveRoom("racket");
     leaveRoom();
     g.role = "demo";
     setRemoteReady(false);
@@ -49,27 +53,41 @@ export default function Game() {
 
   function pair() {
     unlockAudio();
-    setRacket(true);
+    disableGyro();
     setPairError("");
     setCopied(false);
-    setRoomCode("");
-    setRemoteReady(false);
+    setPhoneCode("");
     setScreen("pair");
+    let paired = false;
     void openRoom(null, (status, code) => {
-      if (status === "waiting") setRoomCode(code ?? "");
-      if (status === "connected") {
+      if (status === "waiting") setPhoneCode(code ?? "");
+      if (status === "connected") setPhoneCode("");
+      if (status === "failed" || status === "closed") {
+        setRacket(false);
+        setPhoneCode("");
+        if (!paired) {
+          setPairError("Couldn’t connect the phone.");
+        } else if (g.role !== "demo") {
+          command("pause");
+          setPairError("Phone disconnected.");
+        }
+      }
+    }, () => {}, () => {
+      paired = true;
+      setRacket(true);
+      if (g.role !== "demo") {
+        if (online) markReady();
+        setScreen("match");
+      } else if (lobby !== "ai") {
+        setScreen("menu");
+      } else {
+        g.role = "solo";
         g.difficulty = difficulty;
+        resetMatch();
         setPhase("ready");
         setScreen("match");
       }
-      if (status === "failed" || status === "closed") {
-        g.role = "demo";
-        setRoomCode("");
-        setPairError(status === "closed" ? "Phone disconnected." : "Couldn’t connect the phone.");
-        setScreen("pair");
-      }
-    }, () => {}, () => setRemoteReady(true), "racket");
-    g.role = "demo";
+    }, "racket");
   }
 
   const connect = useCallback((room: string | null) => {
@@ -79,7 +97,10 @@ export default function Game() {
     void openRoom(room, (status, code) => {
       if (status === "connected") {
         setPhase("ready");
-        setScreen("calibrate");
+        if (gameStateRef.current.racket) {
+          markReady();
+          setScreen("match");
+        } else setScreen("calibrate");
         window.history.replaceState(null, "", "/");
       } else {
         disableGyro();
@@ -109,6 +130,7 @@ export default function Game() {
     return () => {
       document.removeEventListener("visibilitychange", visibility);
       document.removeEventListener("fullscreenchange", resized);
+      leaveRoom("racket");
       leaveRoom();
     };
   }, [connect, g]);
@@ -135,7 +157,7 @@ export default function Game() {
       }
       if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
-        if (g.phase === "ready" && g.server === 1 && (!(online || racket) || remoteReady)) command("serve");
+        if (g.phase === "ready" && g.server === 1 && (!online || remoteReady)) command("serve");
         else if (g.phase === "rally" && !racket) armSmash();
       }
     }
@@ -152,10 +174,10 @@ export default function Game() {
   }
 
   const opponent = online ? "Opponent" : difficulty + " bot";
-  const exit = () => back(online ? "online" : "ai");
-  const ready = !(online || racket) || remoteReady;
+  const exit = () => back(online || lobby !== "ai" ? "online" : "ai");
+  const ready = !online || remoteReady;
   const controllerPath = "/racket";
-  const controllerUrl = roomCode && racket ? location.origin + controllerPath + "?code=" + roomCode : "";
+  const controllerUrl = phoneCode ? location.origin + controllerPath + "?code=" + phoneCode : "";
   return (
     <main data-screen={screen} data-phase={menu ? "demo" : phase}>
       <div className="playfield" aria-label="Table tennis arena" onPointerMove={aim}
@@ -179,7 +201,7 @@ export default function Game() {
           }}>{fullscreen ? <Minimize /> : <Maximize />}</button>
         </div>
         <Lobby state={lobby} difficulty={difficulty} setDifficulty={setDifficulty} roomCode={roomCode}
-          connect={connect} pair={pair} switchMode={back} start={() => {
+          connect={connect} pair={pair} racket={racket} switchMode={back} start={() => {
             unlockAudio();
             g.role = "solo";
             g.difficulty = difficulty;
@@ -193,20 +215,22 @@ export default function Game() {
             <b aria-label="You">{g.localScore}</b><span>:</span><b aria-label={opponent}>{g.awayScore}</b>
           </div>
           <div className="telemetry">{online ? <><Wifi />1V1 <span ref={ping}>{rtt.current === null ? "..." : rtt.current + " ms"}</span></>
-            : racket ? <><Smartphone />{remoteReady ? "Phone ready" : "Calibrate on phone"} / {difficulty}</>
+            : racket ? <><Smartphone />Phone ready / {difficulty}</>
               : <>VS AI / {difficulty}</>}</div>
         </div>
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
         {phase === "ready" && <div className="serve-area">
-          {!ready ? <p>{racket ? "Tap Calibrate on your phone" : "Waiting for opponent"}</p> : g.server === 1 ?
+          {!ready ? <p>Waiting for opponent</p> : g.server === 1 ?
             <button className="primary" onClick={() => { unlockAudio(); command("serve"); }}><Play fill="currentColor" />Serve</button> :
             <p>Opponent to serve</p>}
         </div>}
         {(phase === "over" || phase === "paused") && <div className="overlay">
           <section className="card prompt">
             <h2>{phase === "paused" ? "Match paused" : g.winner === 1 ? "You win" : "Opponent wins"}</h2>
-            <button className="primary" onClick={() => command(phase === "over" ? "restart" : "resume")}>
+            {phase === "paused" && pairError && <p role="status">{pairError} Resume with mouse or touch, or pair again.</p>}
+            {phase === "paused" && !racket && <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
+            <button className="primary" onClick={() => { setPairError(""); command(phase === "over" ? "restart" : "resume"); }}>
               {phase === "over" ? <><RotateCcw />Play again</> : <><Play />Resume</>}
             </button>
             <button className="text-button" onClick={exit}><ArrowLeft />Main menu</button>
@@ -214,14 +238,16 @@ export default function Game() {
         </div>}
       </> : screen === "pair" ? <div className="overlay">
         <section className="card prompt">
-          <Smartphone className="reticle" />
+          {!controllerUrl && <Smartphone className="reticle" />}
           <h2>Pair your phone</h2>
           {pairError ? <>
             <p role="alert">{pairError}</p>
             <button className="primary" onClick={pair}>Pair again</button>
           </> : controllerUrl ? <>
-            <p>On your phone, open <strong>{location.host + controllerPath}</strong> and enter this code.</p>
-            <output className="racket-code" aria-label="Pairing code">{roomCode}</output>
+            <QRCodeSVG className="pair-qr" value={controllerUrl} level="M" marginSize={4}
+              role="img" aria-label="Scan to connect your phone" />
+            <p>Scan with your phone or open <strong>{location.host + controllerPath}</strong> and enter this code.</p>
+            <output className="racket-code" aria-label="Pairing code">{phoneCode}</output>
             <button className="secondary" onClick={async () => {
               try {
                 await navigator.clipboard.writeText(controllerUrl);
@@ -231,8 +257,12 @@ export default function Game() {
               }
             }}><Copy />{copied ? "Link copied" : "Copy phone link"}</button>
             <p role="status">Waiting for your phone</p>
-          </> : <p role="status">Creating pairing code</p>}
-          <button className="text-button" onClick={exit}><ArrowLeft />Main menu</button>
+          </> : <p role="status">{g.racket ? "Calibrating your phone" : "Creating pairing code"}</p>}
+          <button className="text-button" onClick={() => {
+            leaveRoom("racket");
+            setPairError("");
+            setScreen(g.role === "demo" ? "menu" : g.phase === "paused" ? "match" : "calibrate");
+          }}><ArrowLeft />Back</button>
         </section>
       </div> : <div className="overlay">
         <section className="card prompt">
@@ -245,6 +275,8 @@ export default function Game() {
             calibrating.current = true;
             void gyro.calibrate();
           }}>{gyro.mode === "calibrating" ? "Hold still" : screen === "calibrate" ? "Calibrate" : "Recenter"}</button>
+          {online && screen === "calibrate" &&
+            <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
           <button className="secondary" onClick={() => {
             unlockAudio();
             disableGyro();
