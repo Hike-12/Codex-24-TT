@@ -58,8 +58,9 @@ function readStroke(action: unknown): Stroke | null {
 // Send contact immediately on the reliable channel, independently of snapshots.
 function notifyHit(side: Side, speed: number) {
   sessions.match.sendContact?.();
-  if (side === 1) send("racket", speed);
-  else if (gameStateRef.current.role === "host") send("match", speed);
+  const g = gameStateRef.current;
+  if (side === 1 && !g.phoneStandby) send("racket", speed);
+  if (side === -1 && g.role === "host") send("match", speed);
 }
 
 export function command(action: Command) {
@@ -205,7 +206,9 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
   };
   function tick() {
     const now = performance.now();
-    if (now - lastPacket > 12000) return disconnected();
+    // Background tabs can suspend pings. Let WebRTC close the phone session
+    // on a real transport failure, independently of the match timeout.
+    if (!racket && now - lastPacket > 12000) return disconnected();
     if (state.readyState === "open" && state.bufferedAmount < 512) {
       if (host && now - contactAt > interval / 2) snapshot();
       if (now - pingAt >= 1000) {
@@ -220,8 +223,13 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     if (now - next > 100) next = now + (host ? interval : 1000);
     timer = window.setTimeout(tick, Math.max(0, next - performance.now()));
   }
+  function endPairing(event: PageTransitionEvent) {
+    if (!event.persisted) leaveRoom("racket");
+  }
+  if (racket) window.addEventListener("pagehide", endPairing);
   tick();
   return () => {
+    if (racket) window.removeEventListener("pagehide", endPairing);
     window.clearTimeout(timer);
     state.onmessage = null;
     state.close();
@@ -316,8 +324,8 @@ export async function openRoom(
         if (room) return;
         const shot = readStroke(action);
         if (shot && session.ready && session.stopStream) {
-          if (racket) playStroke(shot);
-          else strike(g, -1, shot);
+          if (!racket) strike(g, -1, shot);
+          else if (!g.phoneStandby) playStroke(shot);
         }
         if (racket) return;
         if (action === "restart" && g.phase === "over") command("restart");

@@ -23,7 +23,7 @@ export type Player = ReturnType<typeof player>;
 function match() {
   return {
     phase: "ready" as Phase, resume: "ready" as Phase,
-    role: "solo" as Role, difficulty: "club" as Difficulty, racket: false,
+    role: "solo" as Role, difficulty: "club" as Difficulty, racket: false, phoneStandby: false,
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
@@ -43,7 +43,7 @@ export const gameStateRef = { current: match() };
 
 export function resetMatch() {
   const g = gameStateRef.current;
-  const { role, difficulty, effect, racket, onHit } = g;
-  Object.assign(g, match(), { role, difficulty, effect, racket, onHit });
+  const { role, difficulty, effect, racket, phoneStandby, onHit } = g;
+  Object.assign(g, match(), { role, difficulty, effect, racket, phoneStandby, onHit });
   if (role === "guest") g.server = -1;
 }

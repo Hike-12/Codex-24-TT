@@ -32,7 +32,7 @@ export default function Game() {
   const [difficulty, setDifficulty] = useState<Difficulty>("club");
   const [roomCode, setRoomCode] = useState("");
   const [remoteReady, setRemoteReady] = useState(false);
-  const [racket, setRacket] = useState(false);
+  const [paired, setPaired] = useState(false);
   const [phoneCode, setPhoneCode] = useState("");
   const [pairError, setPairError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -41,6 +41,7 @@ export default function Game() {
   const gyro = useGyroPaddle();
   const disableGyro = gyro.disable;
   const g = gameStateRef.current;
+  const racket = paired && !g.phoneStandby;
   const menu = screen === "menu";
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
@@ -54,53 +55,64 @@ export default function Game() {
   function back(tab: "ai" | "online") {
     disableGyro();
     setPairError("");
-    leaveRoom("racket");
     leaveRoom();
     g.role = "demo";
+    g.phoneStandby = false;
     setRemoteReady(false);
-    setRacket(false);
     setRoomCode("");
     setLobby(tab);
     setScreen("menu");
     window.history.replaceState(null, "", "/");
   }
 
+  function startSolo(withPhone: boolean) {
+    g.role = "solo";
+    g.difficulty = difficulty;
+    g.phoneStandby = !withPhone && g.racket;
+    resetMatch();
+    setPhase("ready");
+    setScreen(withPhone ? "match" : "calibrate");
+  }
+
   function pair() {
     unlockAudio();
     disableGyro();
     setPairError("");
+    if (paired) {
+      if (g.role === "demo") startSolo(true);
+      else {
+        g.phoneStandby = false;
+        command("resume");
+      }
+      return;
+    }
     setCopied(false);
     setPhoneCode("");
     setScreen("pair");
-    let paired = false;
+    let connected = false;
     void openRoom(null, (status, code) => {
       if (status === "waiting") setPhoneCode(code ?? "");
       if (status === "connected") setPhoneCode("");
       if (status === "failed" || status === "closed") {
-        setRacket(false);
+        setPaired(false);
         setPhoneCode("");
-        if (!paired) {
+        if (!connected) {
           setPairError("Couldn’t connect the phone.");
-        } else if (g.role !== "demo") {
+        } else if (g.role !== "demo" && !g.phoneStandby) {
           command("pause");
           setPairError("Phone disconnected.");
         }
+        g.phoneStandby = false;
       }
     }, () => {}, () => {
-      paired = true;
-      setRacket(true);
+      connected = true;
+      setPaired(true);
       if (g.role !== "demo") {
         if (online) markReady();
         setScreen("match");
       } else if (lobby !== "ai") {
         setScreen("menu");
-      } else {
-        g.role = "solo";
-        g.difficulty = difficulty;
-        resetMatch();
-        setPhase("ready");
-        setScreen("match");
-      }
+      } else startSolo(true);
     }, "racket");
   }
 
@@ -219,13 +231,9 @@ export default function Game() {
           g.difficulty = level;
           setDifficulty(level);
         }}
-          connect={connect} pair={pair} racket={racket} switchMode={back} start={() => {
+          connect={connect} pair={pair} racket={paired} switchMode={back} start={() => {
             unlockAudio();
-            g.role = "solo";
-            g.difficulty = difficulty;
-            resetMatch();
-            setPhase("ready");
-            setScreen("calibrate");
+            startSolo(false);
           }} />
       </> : screen === "match" ? <>
         <div className="hud">
@@ -263,7 +271,9 @@ export default function Game() {
             <h2>{phase === "paused" ? "Match paused" : g.winner === 1 ? "You win" : "Opponent wins"}</h2>
             {phase === "over" && callLabel && <p>{callLabel}</p>}
             {phase === "paused" && pairError && <p role="status">{pairError} Resume with mouse or touch, or pair again.</p>}
-            {phase === "paused" && !racket && <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
+            {phase === "paused" && !racket && <button className="secondary" onClick={pair}>
+              <Smartphone />{paired ? "Use paired phone" : "Use phone as racket"}
+            </button>}
             <button className="primary" onClick={() => { setPairError(""); command(phase === "over" ? "restart" : "resume"); }}>
               {phase === "over" ? <><RotateCcw />Play again</> : <><Play />Resume</>}
             </button>

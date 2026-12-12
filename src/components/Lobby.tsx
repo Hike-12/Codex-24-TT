@@ -81,7 +81,9 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
               </div>
             </fieldset>
             <div className="start-options">
-              <button className="primary" onClick={pair}><Smartphone />Use phone as racket</button>
+              <button className="primary" onClick={pair}>
+                <Smartphone />{racket ? "Play with paired phone" : "Use phone as racket"}
+              </button>
               <button className="secondary" onClick={start}><MonitorPlay />Start match with this device</button>
             </div>
           </div>

@@ -316,6 +316,24 @@ test("Rookie still buffers the first swing up to 480 ms early", () => {
   assert.ok(g.ball.hot);
 });
 
+test("a rematch keeps the phone paired and respects the selected controller", () => {
+  const g = gameStateRef.current;
+  const previous = { racket: g.racket, phoneStandby: g.phoneStandby, onHit: g.onHit };
+  const onHit = () => {};
+  try {
+    for (const phoneStandby of [false, true]) {
+      Object.assign(g, { racket: true, phoneStandby, onHit, localScore: 7 });
+      resetMatch();
+      assert.equal(g.localScore, 0);
+      assert.equal(g.racket, true);
+      assert.equal(g.phoneStandby, phoneStandby);
+      assert.equal(g.onHit, onHit);
+    }
+  } finally {
+    Object.assign(g, previous);
+  }
+});
+
 test("the lobby previews progressively faster serves and returns for each level", () => {
   const g = gameStateRef.current;
   let serve = 0, drive = 0, arrival = Infinity;
