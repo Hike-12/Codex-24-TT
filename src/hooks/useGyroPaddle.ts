@@ -77,21 +77,25 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       const detector = swingDetector(onSwing);
       const wrist = wristHistory();
       let timer = 0;
-      let pitch = Math.PI / 2, bank = 0;
+      let pitch = Math.PI / 2, bank = 0, heading = 0, turn = 0;
       function orient(e: DeviceOrientationEvent) {
         if (e.beta === null || e.gamma === null) return;
         if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
         pitch = e.beta * Math.PI / 180;
         bank = e.gamma * Math.PI / 180;
         const yaw = Number.isFinite(e.alpha) ? e.alpha! : 0;
-        grip ??= calibrateGrip(yaw, e.beta, e.gamma);
+        if (!grip) {
+          heading = yaw;
+          grip = calibrateGrip(yaw, e.beta, e.gamma);
+        }
+        turn = (yaw - heading) * Math.PI / 180;
         const { roll, tilt } = grip(yaw, e.beta, e.gamma);
         wrist.record(performance.now(), roll, tilt);
       }
       function sample(e: DeviceMotionEvent) {
         const now = performance.now();
         const { tilt, roll } = wrist.before(now);
-        const motion = readMotion(e, pitch, bank, tilt, roll, gain.current);
+        const motion = readMotion(e, pitch, bank, tilt, roll, gain.current, turn);
         if (!motion) return;
         if (!active.current) {
           active.current = true;

@@ -10,6 +10,18 @@ const drag = 0.507;
 const spinLift = air * 0.62 * radius;
 const gravity = 9.81;
 
+// A closed face turns an upward brush into topspin. Opening it or lifting
+// more steeply trades forward pace for height. A cut produces backspin.
+export function shotShape({ power, tilt, lift = 0 }: Stroke) {
+  const rise = Math.max(0, lift);
+  const cut = clamp((-lift - 0.08) * 2.5, 0, 1);
+  const lob = clamp(Math.max(0, -tilt) + Math.max(0, rise - 0.22) * 1.35 - Math.max(0, tilt) * 0.85, 0, 1) * (1 - cut);
+  const brush = Math.min(1, rise * 3) * (1 - lob);
+  const name = lob >= 0.42 ? "Lob" : cut >= 0.8 ? "Slice" : brush >= 0.4 ? "Topspin" :
+    power >= 0.8 ? "Smash" : "Drive";
+  return { lob, cut, brush, name };
+}
+
 export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, speedFactor = 1) {
   const { power, hand, tilt, roll, across = 0, lift = 0 } = shot;
   const lane = b.x * side;
@@ -17,31 +29,35 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const early = clamp((timing - 0.075) / 0.2, -1, 1);
   // Blend timing with the intended direction in metres on the far court.
   const direction = roll * 3.2 + across * 3.1;
-  const timingWeight = 1 - 0.5 * clamp(Math.abs(direction) / 2.8, 0, 1);
-  const target = serving ? direction * 0.9 : direction - line * early * 2.6 * timingWeight;
+  // An early or late contact shifts placement within the chosen lane. It
+  // must never steer a deliberate left swing right, or vice versa.
+  const timingShift = Math.abs(direction) < 0.15 ? 0.42 : Math.min(0.62, Math.abs(direction) * 0.36);
+  const target = serving ? direction * 0.9 : direction - line * early * timingShift;
   // Open the face or swing upward to trade forward speed for height.
   // Scale the launch angle with power and distance from the net, leaving
   // the actual landing point entirely to gravity, spin and drag.
-  const lob = clamp(Math.max(0, -tilt) + Math.max(0, lift) * 0.9, 0, 1);
+  const { lob, cut, brush } = shotShape(shot);
   const approach = clamp(11.5 - side * b.z, -1.7, 6);
   const soft = 1 - power;
-  const driveSpeed = 14 + 28 * power - 0.7 * approach;
+  const driveSpeed = 14 + (28 - 16 * cut) * power - 0.7 * approach;
   const lobSpeed = 15.2 + 3 * power - 0.48 * approach;
-  const arc = lob * (1 + 0.48 * power * (1 - lob));
+  const arc = lob * (1 + 0.65 * power * (1 - lob));
   const baseSpeed = serving ? 22 + 22 * power : 1 / ((1 - arc) / driveSpeed + arc / lobSpeed);
-  const factor = serving ? speedFactor : 1 + (speedFactor - 1) * (1 - arc) ** 2;
+  const factor = serving ? speedFactor : 1 + (speedFactor - 1) * (1 - arc) ** 2 * (1 - 0.75 * cut);
   const pace = baseSpeed * factor;
   // These launch curves are fitted to the same drag model below. Soft
   // strokes open the face, while a full flat drive can clear the baseline.
   const drivePitch = 6.5 + 22 * soft ** 3 + 1.7 * soft + 0.55 * power ** 16;
+  const cutPitch = 7.05 + 14 * soft ** 2 + 1.7 * Math.max(0, -tilt) + 0.38 * Math.max(0, -approach);
   const face = serving ? -4.33 + 2.2 * soft + 2.2 * soft ** 2 + 2.7 * soft ** 3 - 1.55 * tilt + 1.8 * lift :
-    drivePitch + (34 - drivePitch) * lob - 2.6 * Math.max(0, tilt) - 3 * Math.max(0, tilt) ** 4 + 4 * Math.min(0, lift)
+    drivePitch + (34 - drivePitch) * lob + (cutPitch - drivePitch) * cut + 1.75 * brush
+    - 2.6 * Math.max(0, tilt) - 3 * Math.max(0, tilt) ** 4
     - 0.4 * approach + (3 - 0.6 * (power - 0.45)) * (1 - b.y);
   // Faster shots spend less time falling. Split the compensation between
   // a flatter face and extra topspin to preserve clearance over the net.
   const distance = b.z * side + (serving ? 5 : 6 + 5 * power);
   const extraDrop = gravity * (factor ** 2 - 1);
-  const spinShare = serving ? 0 : 0.4;
+  const spinShare = serving ? 0 : 0.4 * (1 - cut);
   const drop = 0.5 * extraDrop * distance * (1 + 2 * air * drag * distance / 3);
   const pitch = face * radians - (1 - spinShare) * drop / pace ** 2;
   const flat = pace * Math.cos(pitch);
@@ -49,9 +65,9 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   b.vy = pace * Math.sin(pitch);
   // Angular velocities in rad/s. A rising brush adds topspin while a
   // sideways cut curves the flight toward the hitter's left or right.
-  b.hot = power >= 0.8 && (serving || lob < 0.45);
+  b.hot = power >= 0.8 && (serving || (lob < 0.42 && cut < 0.4));
   b.spin = serving ? 120 + 52 * tilt + 45 * lift :
-    (75 + 165 * power + 62 * tilt + 95 * lift) * (1 - lob) + 35 * lob;
+    (75 + 165 * power + 62 * tilt + 68 * brush) * (1 - lob - cut) + 35 * lob - 90 * cut;
   b.spin = b.spin * factor + spinShare * extraDrop * (1 + air * drag * distance / 3) / (spinLift * pace);
   b.slice = side * (across * 95 + roll * 35) * factor;
 
@@ -75,7 +91,7 @@ function bounce(b: Ball) {
   // Tangential slip at the contact patch. Friction can only oppose slip,
   // capped by the normal impulse. Some lost translation becomes forward spin.
   const speed = Math.hypot(b.vx, b.vz);
-  const restitution = clamp(0.84 + b.vy * 0.011, 0.67, 0.82);
+  const restitution = clamp(0.84 + b.vy * 0.011 + 0.001 * Math.min(0, b.spin), 0.64, 0.82);
   const limit = -0.58 * (1 + restitution) * b.vy;
   const impulse = clamp((speed - b.spin * radius) * 0.4, -limit, limit);
   const ratio = 1 - impulse / Math.max(speed, 0.01);

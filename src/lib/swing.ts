@@ -1,25 +1,41 @@
 import { clamp, type Stroke } from "./gameRef";
 
 export type MotionSample = {
-  alpha: number; beta: number; gamma: number;
-  vertical: number; force: number;
+  pitchRate: number; turnRate: number; bankRate: number;
+  lateral: number; vertical: number; force: number;
   tilt: number; roll: number;
 };
 
 export const sensitivityRange = { min: 50, max: 150, step: 5 };
 
-export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number, tilt: number, roll: number, gain = 1): MotionSample | null {
+export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number, tilt: number, roll: number, gain = 1, turn = 0): MotionSample | null {
   const rate = event.rotationRate;
   const a = event.acceleration;
   if (![rate?.alpha, rate?.beta, rate?.gamma, a?.x, a?.y, a?.z].some(Number.isFinite)) return null;
-  const scale = (n?: number | null) => n != null && Number.isFinite(n) ? n * gain : 0;
-  const x = scale(a?.x), y = scale(a?.y), z = scale(a?.z);
-  // Linear acceleration contributes power and lift, never left/right aim.
+  const value = (n?: number | null) => n != null && Number.isFinite(n) ? n : 0;
+  const x = value(a?.x), y = value(a?.y), z = value(a?.z);
+  // Orientation angles are Z-X-Y. In contrast, rotationRate.alpha/beta/gamma
+  // are angular velocities about X/Y/Z. Rotate both sensors into the same
+  // right, forward, up frame relative to the player's starting heading.
   const c = Math.cos(bank), s = Math.sin(bank);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const ct = Math.cos(turn), st = Math.sin(turn);
+  const wx = value(rate?.alpha), wy = value(rate?.beta), wz = value(rate?.gamma);
+  const across = c * wx + s * wz;
+  const forward = cp * wy - sp * (c * wz - s * wx);
+  const up = (i: number, j: number, k: number) => sp * j + cp * (c * k - s * i);
+  // Some devices reverse both acceleration vectors. Compare their
+  // difference (gravity only) with the phone's known vertical.
+  const g = event.accelerationIncludingGravity;
+  const gravity = g && g.x != null && g.y != null && g.z != null ? up(g.x - x, g.y - y, g.z - z) : 0;
+  const sign = gravity < -5 ? -1 : 1;
   return {
-    alpha: scale(rate?.alpha), beta: scale(rate?.beta), gamma: scale(rate?.gamma),
-    vertical: Math.sin(pitch) * y + Math.cos(pitch) * (c * z - s * x),
-    force: Math.hypot(x, y, z),
+    pitchRate: (ct * across - st * forward) * gain,
+    turnRate: -up(wx, wy, wz) * gain,
+    bankRate: (st * across + ct * forward) * gain,
+    lateral: (ct * (c * x + s * z) - st * (cp * y - sp * (c * z - s * x))) * sign * gain,
+    vertical: up(x, y, z) * sign * gain,
+    force: Math.hypot(x, y, z) * gain,
     // Scale intentional aim after the neutral grip deadzone.
     roll: clamp(roll * gain, -1, 1), tilt: clamp(tilt * gain, -1, 1),
   };
@@ -38,14 +54,22 @@ export function calibrateGrip(alpha: number, beta: number, gamma: number) {
   const nx = Math.sin(gamma * rad);
   const ny = -Math.sin(beta * rad) * Math.cos(gamma * rad);
   const nz = Math.cos(beta * rad) * Math.cos(gamma * rad);
+  const rx = Math.cos(gamma * rad);
+  const ry = Math.sin(beta * rad) * nx;
+  const rz = -Math.cos(beta * rad) * nx;
   return (yaw: number, pitch: number, bank: number) => {
     const turn = (alpha - yaw) * rad;
     const x = nx * Math.cos(turn) - ny * Math.sin(turn);
     const y = nx * Math.sin(turn) + ny * Math.cos(turn);
     const up = y * Math.cos(pitch * rad) + nz * Math.sin(pitch * rad);
     const normal = nz * Math.cos(pitch * rad) - y * Math.sin(pitch * rad);
+    // Also recognize leaning the tip left/right with the screen facing
+    // the player. That rotates around the screen normal, leaving it fixed.
+    const tip = (rx * Math.sin(turn) + ry * Math.cos(turn)) * Math.cos(pitch * rad) + rz * Math.sin(pitch * rad);
+    const lean = wristAngle(Math.asin(clamp(tip, -1, 1)) / rad);
+    const face = wristAngle(bank - Math.atan2(x, normal) / rad);
     return {
-      roll: wristAngle(bank - Math.atan2(x, normal) / rad),
+      roll: Math.abs(lean) > Math.abs(face) ? lean : face,
       tilt: wristAngle(-Math.asin(clamp(up, -1, 1)) / rad),
     };
   };
@@ -78,8 +102,10 @@ export function wristHistory() {
   return { record, before };
 }
 
-export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
-  const speed = Math.hypot(peak.alpha, peak.beta, peak.gamma);
+const angularSpeed = (m: MotionSample) => Math.hypot(m.pitchRate, m.turnRate, m.bankRate);
+
+export function strokeFromPeak(peak: MotionSample, push: MotionSample, sweep = 0): Stroke {
+  const speed = angularSpeed(peak);
   const flick = Math.max(0, (speed - 110) / 320);
   const drive = Math.max(0, (push.force - 4) / 12);
   // A flick or a drive can reach full power alone. Add a smaller boost
@@ -89,18 +115,21 @@ export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
   const strong = Math.min(1, peakForce - 0.75 * Math.max(0, peakForce - 0.85));
   const combined = strong + 0.27 * Math.min(flick, drive, 1) * (1 - strong);
   const power = clamp(combined ** 0.8, 0.22, 1);
-  // Blend the two axes continuously so a diagonal swing cannot flip from
-  // left to right when the strongest rotation axis changes by a degree.
-  const { gamma, alpha, beta } = peak;
-  const wrist = (gamma * Math.abs(gamma) - alpha * Math.abs(alpha)) / Math.max(1, Math.hypot(gamma, alpha));
-  const across = Math.abs(wrist) <= 55 ? 0 : (wrist - Math.sign(wrist) * 55) / 435;
-  const vertical = Math.sign(push.vertical) * Math.max(0, Math.abs(push.vertical) - 2);
-  const brush = Math.sign(beta) * Math.max(0, Math.abs(beta) - 65);
+  // Swinging around the body and tipping the phone sideways can both aim.
+  // A deliberate pre-swing face angle takes priority over wrist pronation.
+  const wrist = peak.turnRate + 0.78 * peak.bankRate;
+  const flickAim = Math.sign(wrist) * Math.max(0, Math.abs(wrist) - 55) / 340;
+  const path = sweep || flickAim;
+  const opposing = path * peak.roll < 0;
+  const influence = 1 - clamp(Math.abs(peak.roll) * (opposing ? 3.5 : 0.62), 0, 1);
+  const vertical = Math.sign(push.vertical) * Math.max(0, Math.abs(push.vertical) - 2.5);
+  const brush = Math.sign(peak.pitchRate) * Math.max(0, Math.abs(peak.pitchRate) - 65);
+  const lift = vertical / 13 + brush / 420;
   return {
-    hand: alpha < -55 ? -1 : 1,
+    hand: (peak.roll || path) < 0 ? -1 : 1,
     power, roll: peak.roll, tilt: peak.tilt,
-    across: clamp(across, -1, 1) * (1 - 0.55 * Math.abs(peak.roll)),
-    lift: clamp(vertical / 14 + brush / 480, -1, 1),
+    across: clamp(path, -1, 1) * influence,
+    lift: clamp(lift, -1, 1),
   };
 }
 
@@ -109,29 +138,40 @@ export const peakWindowMs = 35;
 export function swingDetector(emit: (shot: Stroke) => void) {
   let armed = true, lastSwing = -Infinity;
   let previousAt = -Infinity, minimum = Infinity;
-  let pending: { first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number } | undefined;
+  let pending: {
+    first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
+    lateral: number; samples: number;
+  } | undefined;
 
   function flush() {
     if (!pending) return;
-    const { first, fastest, push } = pending;
+    const { first, fastest, push, lateral, samples } = pending;
     pending = undefined;
-    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, push));
+    // One isolated accelerometer spike is not evidence of a sideways sweep.
+    const sweep = samples >= 2 ? lateral / samples / 17 : 0;
+    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, push, sweep));
   }
 
   function sample(motion: MotionSample, now: number) {
-    const speed = Math.hypot(motion.alpha, motion.beta, motion.gamma);
+    const speed = angularSpeed(motion);
     const { force } = motion;
+    const lateral = Math.abs(motion.lateral) > Math.max(4, force * 0.42) ? motion.lateral : 0;
     const elapsed = now - lastSwing;
     if (pending && elapsed > peakWindowMs) flush();
     if (pending) {
       // A fast reversal is braking, not a new direction for this stroke.
       const { first } = pending;
       if (speed > pending.speed &&
-          first.alpha * motion.alpha + first.beta * motion.beta + first.gamma * motion.gamma >= 0) {
+          first.pitchRate * motion.pitchRate + first.turnRate * motion.turnRate + first.bankRate * motion.bankRate >= 0) {
         pending.fastest = motion;
         pending.speed = speed;
       }
-      if (force > pending.push.force) pending.push = motion;
+      if (lateral && lateral * pending.lateral >= 0) {
+        pending.lateral += lateral;
+        pending.samples++;
+      }
+      if (force > pending.push.force && (Math.abs(pending.push.vertical) < 3 ||
+          motion.vertical * pending.push.vertical >= 0)) pending.push = motion;
       return false;
     }
     if (speed < 50 && force < 2.5) armed = true;
@@ -143,7 +183,7 @@ export function swingDetector(emit: (shot: Stroke) => void) {
     minimum = elapsed < 300 ? strength : Math.min(minimum, strength);
     if (elapsed >= 320 && (sparse || minimum < 1 || strength >= minimum + 0.35)) armed = true;
     if (!armed || elapsed < 300 || strength < 1) return false;
-    pending = { first: motion, fastest: motion, push: motion, speed };
+    pending = { first: motion, fastest: motion, push: motion, speed, lateral, samples: lateral ? 1 : 0 };
     armed = false;
     minimum = strength;
     lastSwing = now;
