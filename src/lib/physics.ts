@@ -1,7 +1,8 @@
-import { clamp, halfLength, halfWidth, radius, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
+import { clamp, halfLength, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
 import { planReturn } from "./aiBot";
+import { fly, hitBall, intercept, step } from "./flight";
 
-const step = 1 / 240;
+const box = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
 const player = (g: Game, s: Side) => s === 1 ? g.playerPaddle : g.opponentPaddle;
 
@@ -13,12 +14,17 @@ export function impact(g: Game, sound: Sound, speed: number, x: number, z: numbe
   }
 }
 
-function point(g: Game, winner: Side) {
+function point(g: Game, winner: Side, call: Call = "") {
+  g.call = call;
+  const retry = !!call && g.rally === 1 && !g.landed && !g.secondServe;
+  g.secondServe = retry;
   g.winner = winner;
-  if (winner === 1) g.localScore++;
-  else g.awayScore++;
+  if (!retry) {
+    if (winner === 1) g.localScore++;
+    else g.awayScore++;
+    if ((g.localScore + g.awayScore) % 2) g.server = opposite(g.server);
+  }
   g.phase = Math.max(g.localScore, g.awayScore) >= 7 ? "over" : "point";
-  if ((g.localScore + g.awayScore) % 2) g.server = opposite(g.server);
   g.delay = 1.15;
   g.pending = null;
   for (const p of [g.playerPaddle, g.opponentPaddle]) {
@@ -41,58 +47,37 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   const b = g.ball;
   const bot = g.role === "solo" && side === -1;
   const demo = g.role === "demo";
-  const { power, tilt, hand, roll } = shot;
   if (serving) {
     g.rally = 0;
-    b.x = side * 0.7;
+    b.x = side * box(g) * 0.7;
     b.z = side * halfLength;
-    b.y = 2.15;
+    b.y = 2.72;
   }
-  // Aim in the hitter's own court coordinates. Early cuts across the court,
-  // late follows the nearest sideline. A neutral stroke holds its lane.
-  const lane = b.x * side;
-  const line = (Math.abs(lane) < 0.4 ? hand : Math.sign(lane)) * 3.55;
-  const bias = clamp((timing - 0.035) / 0.17, -1, 1);
-  const aim = lane + ((bias > 0 ? -line : line) - lane) * Math.abs(bias) + roll * 1.65;
-  let targetX = side * clamp(aim, -3.73, 3.73);
-  if (bot) targetX = g.botAim;
-  if (demo) targetX = Math.sin(g.rally * 2.27 + 0.8) * 2.4;
-  if (serving) targetX = -side * clamp(Math.abs(targetX), 0.9, 3.2);
-
-  const lob = Math.max(0, -tilt);
-  const duration = 1.13 - power * 0.19 + lob * 0.06;
-  const depth = serving ? 10.5 : 11.75 - lob * 1.2 - power * 0.45;
-  const bounceZ = serving ? 5.95 : depth - 3.8 - lob - Math.max(0, tilt) * 0.85;
-  const distance = b.z * side + depth;
-  const travel = b.z * side + bounceZ;
-  // Solve for a first bounce in bounds and a predictable strike time after
-  // the hardcourt has taken some pace off the ball.
-  g.rebound = 0.84 + 0.08 * tilt;
-  const speed = (travel + (depth - bounceZ) / g.rebound) / duration;
-  const flight = travel / speed;
-  const netTime = Math.abs(b.z) / speed;
-  const clearance = 1.22 - b.y * (1 - netTime / flight);
-  // A lob has a higher arc and a shorter landing depth. Topspin dips
-  // earlier and kicks forward off the court.
-  g.gravity = Math.max(15.8 + 10 * lob + 1.7 * tilt, 2 * clearance / (netTime * (flight - netTime)));
-  b.vy = (radius - b.y) / flight + g.gravity * flight / 2;
-  b.vz = -side * speed;
-  b.vx = (targetX - b.x) * speed / distance;
-  b.hot = power >= 0.8 && lob < 0.45;
-  g.eta = duration;
+  if (!serving && (bot || demo)) {
+    const aim = bot ? g.botAim : Math.sin(g.rally * 2.27 + 0.8) * 2.4;
+    const angle = Math.atan2((aim - b.x) * side, 11 + b.z * side) * 180 / Math.PI;
+    shot = { ...shot, roll: clamp(angle / 11.5, -1, 1), tilt: (shot.power - 0.45) * 0.55 };
+    timing = 0.075;
+  }
+  hitBall(b, side, shot, timing, serving, box(g));
+  const incoming = intercept(b, opposite(side), serving ? box(g) : 0);
+  g.eta = incoming?.time ?? 5;
+  g.call = "";
   g.landed = false;
   g.lastHit = side;
   g.phase = "rally";
   g.pending = null;
   g.rally++;
-  p.hand = hand;
+  p.hand = shot.hand;
   p.swing = 1;
   p.target = p.x * 0.28;
   p.depth = 12;
-  receiver.hand = targetX * side > 0 ? -1 : 1;
-  receiver.target = targetX + side * receiver.hand * 0.78;
-  receiver.depth = depth + 0.33;
-  if (g.role === "solo" && side === 1) planReturn(g);
+  if (incoming) {
+    receiver.hand = incoming.x * side > 0 ? -1 : 1;
+    receiver.target = incoming.x + side * receiver.hand * 0.79;
+    receiver.depth = incoming.depth + 0.43;
+    if (g.role === "solo" && side === 1) planReturn(g);
+  }
   impact(g, "paddle", b.hot ? 2 : 1, b.x, b.z);
   if (!demo) g.onHit?.(side, b.hot ? 2 : 1);
 }
@@ -110,35 +95,22 @@ function rally(g: Game) {
   const side = opposite(g.lastHit), b = g.ball;
   const p = player(g, side);
   const automatic = g.role === "demo" || (g.role === "solo" && side === -1);
-  if (g.eta <= 0 && automatic && (g.role === "demo" || !g.botMiss)) {
+  if (g.landed && g.eta <= 0 && automatic && (g.role === "demo" || !g.botMiss)) {
     const power = g.role === "demo" ? (g.rally % 6 === 0 ? 0.9 : 0.25) : g.botPower;
     return launch(g, side, { hand: p.hand, power, tilt: 0, roll: 0 }, 0);
   }
-  if (g.eta <= 0 && g.pending) return launch(g, side, g.pending, g.pending.timing);
+  if (g.landed && g.eta <= 0 && g.pending) return launch(g, side, g.pending, g.pending.timing);
   if (g.eta < -0.17) return point(g, g.lastHit);
-  // A short slow-motion follow-through accepts late swings without letting
-  // the ball travel several metres behind the player.
-  const dt = g.eta <= 0 ? step * 0.16 : step;
+  // Preserve a little timing forgiveness around the contact frame.
+  const dt = g.eta <= 0 ? step * 0.28 : step;
   g.eta -= step;
-  const z = b.z;
-  b.x += b.vx * dt;
-  b.z += b.vz * dt;
-  b.y += b.vy * dt - g.gravity * dt * dt / 2;
-  b.vy -= g.gravity * dt;
-  if (z * b.z <= 0 && b.y < 0.914 + radius) {
-    impact(g, "net", 1, b.x, 0);
-    return point(g, side);
-  }
-  if (b.y <= radius && b.vy < 0) {
-    if (g.landed) return point(g, g.lastHit);
-    if (Math.abs(b.x) > halfWidth || Math.abs(b.z) > halfLength || b.z * side < 0) return point(g, side);
-    g.landed = true;
-    b.y = 2 * radius - b.y;
-    b.vy *= -0.74;
-    b.vz *= g.rebound;
-    b.vx *= g.rebound;
-    impact(g, "bounce", b.vy, b.x, b.z);
-  }
+  const event = fly(b, dt, side, g.rally === 1 ? box(g) : 0);
+  if (!event) return;
+  if (g.landed) return point(g, g.lastHit);
+  if (event === "Net") impact(g, "net", 1, b.x, 0);
+  else impact(g, "bounce", Math.abs(b.vy), b.x, b.z);
+  if (event !== "bounce") return point(g, side, event);
+  g.landed = true;
 }
 
 export function advance(g: Game, delta: number) {
@@ -153,7 +125,7 @@ export function advance(g: Game, delta: number) {
     footwork(g.playerPaddle, 1, step, false);
     footwork(g.opponentPaddle, -1, step, g.role === "solo" && g.botDelay > 0);
     if (g.phase === "ready") {
-      g.ball.x = g.server * 0.7;
+      g.ball.x = g.server * box(g) * 0.7;
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;
       g.ball.z = g.server * halfLength;
       if (g.role === "demo" || (g.role === "solo" && g.server === -1 && (g.delay -= step) <= 0)) {
@@ -162,6 +134,7 @@ export function advance(g: Game, delta: number) {
     } else if (g.phase === "rally") rally(g);
     else if (g.phase === "point" && (g.delay -= step) <= 0) {
       g.phase = "ready";
+      g.call = "";
       g.delay = 1.2;
     }
   }

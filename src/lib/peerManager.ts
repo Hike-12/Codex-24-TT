@@ -1,5 +1,5 @@
 import type { DataConnection, Peer } from "peerjs";
-import { clamp, gameStateRef, resetMatch, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
+import { calls, clamp, gameStateRef, resetMatch, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
 import { impact, strike } from "./physics";
 
 const interval = 1000 / 45;
@@ -48,9 +48,10 @@ export function playStroke(shot: Stroke = tapShot) {
 
 function readStroke(action: unknown): Stroke | null {
   if (!action || typeof action !== "object") return null;
-  const { hand, power, roll, tilt } = action as Stroke;
-  if ((hand !== 1 && hand !== -1) || ![power, roll, tilt].every(Number.isFinite)) return null;
-  return { hand, power: clamp(power, 0, 1), roll: clamp(roll, -1, 1), tilt: clamp(tilt, -1, 1) };
+  const { hand, power, roll, tilt, across = 0, lift = 0 } = action as Stroke;
+  if ((hand !== 1 && hand !== -1) || ![power, roll, tilt, across, lift].every(Number.isFinite)) return null;
+  return { hand, power: clamp(power, 0, 1), roll: clamp(roll, -1, 1), tilt: clamp(tilt, -1, 1),
+    across: clamp(across, -1, 1), lift: clamp(lift, -1, 1) };
 }
 
 // Send contact immediately on the reliable channel, independently of snapshots.
@@ -76,7 +77,7 @@ export function command(action: Command) {
 
 // The host owns both runners. Gestures go immediately over the reliable
 // connection. Only visual state is expendable on the 45 Hz channel.
-const snapshotWords = 21;
+const snapshotWords = 22;
 function encode(packet: Int16Array, sequence: number) {
   const g = gameStateRef.current;
   const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e } = g;
@@ -85,7 +86,7 @@ function encode(packet: Int16Array, sequence: number) {
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
     p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
     p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
-    g.rally, g.eta * 1000]);
+    g.rally, g.eta * 1000, calls.indexOf(g.call) | (g.secondServe ? 8 : 0)]);
 }
 
 const from = new Float32Array(7), to = new Float32Array(7);
@@ -125,6 +126,8 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   p.hand = packet[12] === 1 ? 1 : -1;
   q.swing = packet[13]! / 1000;
   p.swing = packet[14]! / 1000;
+  g.call = calls[packet[21]! & 7] ?? "";
+  g.secondServe = !!(packet[21]! & 8);
   g.phase = phase;
   g.localScore = packet[2]!;
   g.awayScore = packet[3]!;

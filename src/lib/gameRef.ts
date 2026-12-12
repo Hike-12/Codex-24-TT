@@ -3,7 +3,11 @@ export type Difficulty = "rookie" | "club" | "pro";
 export type Phase = "ready" | "rally" | "point" | "over" | "paused";
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
-export type Stroke = { hand: Side; power: number; roll: number; tilt: number };
+export type Stroke = { hand: Side; power: number; roll: number; tilt: number; across?: number; lift?: number };
+export const calls = ["", "Net", "Wide", "Long", "Wrong box", "Short"] as const;
+export type Call = typeof calls[number];
+export const views = ["Baseline", "High court", "First person"] as const;
+export type View = typeof views[number];
 
 export const halfWidth = 4.115;
 export const halfLength = 11.885;
@@ -22,9 +26,9 @@ function match() {
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
-    landed: false, rally: 0, eta: 0, gravity: 16, rebound: 0.84,
+    landed: false, rally: 0, eta: 0, secondServe: false, call: "" as Call,
     pending: null as (Stroke & { timing: number }) | null,
-    ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false },
+    ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 },
     playerPaddle: player(1), opponentPaddle: player(-1),
     rings: Array.from({ length: 2 }, () => ({ x: 0, z: 0, age: 1 })),
     ringIndex: 0, botMiss: false, botDelay: 0, botAim: 0, botPower: 0,
