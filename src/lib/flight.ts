@@ -27,6 +27,8 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const lobSpeed = 15.2 + 3 * power - 0.48 * approach;
   const arc = lob * (1 + 0.48 * power * (1 - lob));
   const pace = serving ? 22 + 22 * power : 1 / ((1 - arc) / driveSpeed + arc / lobSpeed);
+  // These launch curves are fitted to the same drag model below. Soft
+  // strokes open the face, while a full flat drive can clear the baseline.
   const drivePitch = 6.5 + 22 * soft ** 3 + 1.7 * soft + 0.55 * power ** 16;
   const pitch = serving ? -4.33 + 2.2 * soft + 2.2 * soft ** 2 + 2.7 * soft ** 3 - 1.55 * tilt + 1.8 * lift :
     drivePitch + (34 - drivePitch) * lob - 2.6 * Math.max(0, tilt) - 3 * Math.max(0, tilt) ** 4 + 4 * Math.min(0, lift)

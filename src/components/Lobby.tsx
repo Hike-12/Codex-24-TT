@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import {
   ArrowRight, Bot, Check, CircleHelp, Copy, Gamepad2, Link2, LoaderCircle, MousePointer2,
-  Plus, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
+  Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
 } from "lucide-react";
 import type { Difficulty } from "@/lib/gameRef";
 
@@ -23,6 +23,7 @@ const levels = [
   { value: "rookie", label: "Rookie", Icon: SignalLow },
   { value: "club", label: "Club", Icon: SignalMedium },
   { value: "pro", label: "Pro", Icon: SignalHigh },
+  { value: "elite", label: "Elite", Icon: Signal },
 ] as const;
 
 export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, connect, switchMode, roomCode }: Props) {
@@ -108,9 +109,10 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
       <dialog ref={help} className="card" aria-labelledby="help-heading">
         <button className="icon close" aria-label="Close" onClick={() => help.current?.close()}><X /></button>
         <h2 id="help-heading">How to play</h2>
-        <p><Smartphone />Swing or roll your wrist left or right to aim. Brush up for topspin or tilt back for a lob.</p>
+        <p><Smartphone />Swing or roll your wrist to aim. Swing up to lift the ball. Tilt forward a little to keep a hard drive in.</p>
         <p><MousePointer2 />Click or tap either side of the court to aim. Press Space for a power shot. On the phone, swipe to aim or tap to smash.</p>
-        <p><Gamepad2 />Your player runs automatically. A straight swing goes crosscourt if early or down the line if late. Deep serves count. Two faults lose the point. First to 7 wins.</p>
+        <p><Gamepad2 />Your player runs automatically. Swing as the ball arrives. Early shots go crosscourt and late shots go down the line.</p>
+        <p>Serve into either service box. Two faults lose the point. Lines count as in. Reach 7 points and lead by 2 to win.</p>
         <button className="primary" onClick={() => help.current?.close()}>Got it</button>
       </dialog>
     </div>

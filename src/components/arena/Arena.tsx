@@ -3,7 +3,7 @@ import { memo, useEffect, useRef } from "react";
 import { NoToneMapping } from "three";
 import { gameStateRef, type View } from "@/lib/gameRef";
 import { advance } from "@/lib/physics";
-import { playImpact } from "@/lib/audio";
+import { playImpact, playPoint } from "@/lib/audio";
 import { interpolateGuest } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
 import { PlayerAvatar } from "./OpponentAvatar";
@@ -28,6 +28,7 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   }, [render]);
   const previous = useRef("");
   const effect = useRef(0);
+  const points = useRef(0);
   const cue = useRef(false);
   const samples = useRef({ seconds: 0, frames: 0 });
   useFrame(({ viewport, setDpr }, dt) => {
@@ -46,8 +47,11 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     if (g.role === "guest") interpolateGuest(performance.now());
     if (effect.current !== g.effect.id) {
       effect.current = g.effect.id;
-      if (g.role !== "demo") playImpact(g.effect.sound, g.effect.speed);
+      if (g.role !== "demo") playImpact(g.effect.sound, g.effect.speed, g.shotKmh);
     }
+    const score = g.localScore + g.awayScore;
+    if (score > points.current && g.role !== "demo") playPoint(g.winner === 1, g.phase === "over", g.rally);
+    points.current = score;
     const incoming = g.phase === "rally" && g.lastHit === -1 && g.eta < 0.38 && g.eta > -0.1;
     if (g.role !== "demo" && (previous.current !== g.phase || incoming !== cue.current)) {
       previous.current = g.phase;

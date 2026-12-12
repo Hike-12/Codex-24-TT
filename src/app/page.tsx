@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
+  ArrowLeft, Copy, Crosshair, Gauge, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
 import { CameraSelect } from "@/components/CameraSelect";
 import { Lobby, type LobbyState } from "@/components/Lobby";
@@ -183,6 +183,8 @@ export default function Game() {
     try { localStorage.setItem("spin-view", next); } catch { /* Keep the view for this match. */ }
   }} />;
   const opponent = online ? "Opponent" : difficulty + " bot";
+  const doubleFault = g.rally === 1 && !g.secondServe && (g.call === "Wide" || g.call === "Long" || g.call === "Net" || g.call === "Short");
+  const callLabel = doubleFault ? "Double fault" : g.call;
   const exit = () => back(online || lobby !== "ai" ? "online" : "ai");
   const ready = !online || remoteReady;
   const controllerPath = "/racket";
@@ -234,9 +236,14 @@ export default function Game() {
             {camera}
           </div>}
         {phase === "rally" && swingNow && <div className="serve-area"><p className="cue">Swing</p></div>}
+        {g.myKmh > 0 && phase !== "over" && phase !== "paused" &&
+          <output className="shot-meter" aria-label="Your last shot speed">
+            <Gauge aria-hidden="true" /><b>{g.myKmh}</b> km/h
+            <span style={{ width: Math.min(100, g.myKmh / 1.6) + "%" }} />
+          </output>}
         {phase === "point" && <p className="point" role="status">
-          {g.call && <strong>{g.call} ? </strong>}
-          {g.secondServe ? "Second serve" : g.winner === 1 ? "Your point" : "Opponent scores"}
+          {callLabel && <strong>{callLabel} · </strong>}
+          {g.call === "Let" ? "Replay serve" : g.secondServe ? "Second serve" : g.winner === 1 ? "Your point" : "Opponent scores"}
         </p>}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
@@ -248,7 +255,7 @@ export default function Game() {
         {(phase === "over" || phase === "paused") && <div className="overlay">
           <section className="card prompt">
             <h2>{phase === "paused" ? "Match paused" : g.winner === 1 ? "You win" : "Opponent wins"}</h2>
-            {phase === "over" && g.call && <p>{g.rally === 1 ? "Double fault" : g.call}</p>}
+            {phase === "over" && callLabel && <p>{callLabel}</p>}
             {phase === "paused" && pairError && <p role="status">{pairError} Resume with mouse or touch, or pair again.</p>}
             {phase === "paused" && !racket && <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
             <button className="primary" onClick={() => { setPairError(""); command(phase === "over" ? "restart" : "resume"); }}>
@@ -290,7 +297,7 @@ export default function Game() {
           <Crosshair className="reticle" strokeWidth={1.15} />
           <h2>{screen === "calibrate" ? "Set your neutral position" : "Recenter your racket"}</h2>
           <p role="status">{gyro.mode === "unavailable" ? "Motion unavailable. Allow sensor access or use the pointer controls." :
-            "Your player runs to the ball. Swing, click or press Space as it approaches. First to 7 wins."}</p>
+            "Your player runs to the ball. Swing, click or press Space as it approaches. Play to 7 and win by 2."}</p>
           <button className="secondary" disabled={gyro.mode === "calibrating"} onClick={() => {
             unlockAudio();
             calibrating.current = true;

@@ -20,6 +20,8 @@ function contactMap() {
 const taper = (t: number) => t;
 const normal = new Color(0.86, 1, 0.05);
 const smash = new Color(1, 0.87, 0.02);
+const outMark = new Color("#ff6126");
+const bounceMark = new Color("#ffffff");
 
 export function BallAndEffects({ firstPerson }: { firstPerson: boolean }) {
   const ball = useRef<Mesh>(null!);
@@ -51,11 +53,16 @@ export function BallAndEffects({ firstPerson }: { firstPerson: boolean }) {
     }
     for (const [i, ring] of g.rings.entries()) {
       const mesh = rings.current[i]!;
-      mesh.visible = ring.age < 0.34;
+      // Leave a small ring at the actual landing spot for a close line call.
+      const out = i === g.ringIndex && (g.call === "Long" || g.call === "Wide" || g.call === "Short");
+      const duration = out ? 0.64 : 0.34;
+      mesh.visible = ring.age < duration;
       if (!mesh.visible) continue;
       mesh.position.set(ring.x, 0.003, ring.z);
-      mesh.scale.setScalar(0.08 + ring.age * 1.52);
-      (mesh.material as MeshBasicMaterial).opacity = 0.88 * (1 - ring.age / 0.34);
+      mesh.scale.setScalar(0.08 + (out ? Math.min(0.22, ring.age) : ring.age * 1.52));
+      const material = mesh.material as MeshBasicMaterial;
+      material.color.copy(out ? outMark : bounceMark);
+      material.opacity = out ? Math.min(1, (duration - ring.age) * 5) : 0.88 * (1 - ring.age / duration);
     }
   });
   return (

@@ -71,7 +71,8 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   g.phase = "rally";
   g.pending = null;
   g.rally++;
-  p.hand = shot.hand;
+  // Keep the racket on the ball side after the automatic approach.
+  p.hand = serving ? shot.hand : (b.x - p.x) * side < 0 ? -1 : 1;
   p.swing = 1;
   p.target = p.x * 0.28;
   p.depth = 12;
