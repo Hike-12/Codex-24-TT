@@ -296,16 +296,28 @@ dialog .primary { margin-top: 28px; width: 100% }
 .telemetry svg, .recenter svg { width: 16px; height: 16px }
 .recenter { gap: 7px; font-weight: 500; background: white; width: auto; padding: 0 14px; border: var(--border) }
 .serve-area { bottom: var(--safe-bottom) }
-.shot-meter {
+.shot-hud {
   position: absolute; bottom: var(--safe-bottom); left: clamp(14px, 3vw, 56px);
-  display: flex; align-items: center; gap: 6px; padding: 10px 13px;
+  padding: 10px 13px;
   background: #fff; color: var(--muted); border: var(--border); border-radius: 6px;
   font-size: 14px; font-weight: 600; pointer-events: none; overflow: hidden;
+}
+.shot-meter {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 8px;
+  padding-bottom: 8px; border-bottom: var(--border);
 }
 .shot-meter b { font: 700 18px/1.2 var(--mono); color: var(--ink) }
 .shot-meter strong { border-left: var(--border); margin-left: 4px; padding-left: 10px; color: var(--accent) }
 .shot-meter svg { color: var(--accent); width: 18px; height: 18px }
-.shot-meter span { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent) }
+.stamina { display: flex; align-items: center; gap: 5px; color: var(--ink); font-size: 13px; font-weight: 600 }
+.stamina svg { color: var(--accent); width: 15px; height: 15px }
+.stamina b { color: var(--accent); font: 700 13px/1.2 var(--mono) }
+.charges { display: flex; gap: 3px; flex: 1; min-width: 56px; margin: 0 3px }
+.charges span { flex: 1; overflow: hidden; background: #dde5f0; border-radius: 2px }
+.charges i { display: block; height: 7px; background: var(--accent); transition: width 140ms ease-out }
+.stamina[data-empty="true"] { --accent: #a44c09 }
+.controller .stamina { gap: 8px; font-size: 14px; padding: 2px 0 }
+.controller .charges i { height: 9px }
 .serve-area button { min-width: 174px; pointer-events: auto }
 
 .point, .serve-area p {
@@ -379,8 +391,10 @@ dialog .primary { margin-top: 28px; width: 100% }
   .score { font-size: 46px }
 }
 @media (max-width: 370px), (max-width: 750px) and (orientation: landscape) {
-  .shot-meter { gap: 4px; padding: 10px 8px; font-size: 12px }
-  .shot-meter svg { display: none }
+  .shot-hud { padding: 8px; font-size: 12px }
+  .shot-meter { gap: 4px }
+  .shot-hud svg { display: none }
+  .shot-hud .stamina { font-size: 12px; gap: 3px }
   .shot-meter strong { padding-left: 6px }
   .sport { display: none }
   .settings { padding: 14px; gap: 12px }
@@ -397,8 +411,8 @@ dialog .primary { margin-top: 28px; width: 100% }
   .motion-panel .primary, .motion-connected { min-height: 44px }
 }
 @media (max-height: 610px) {
-  .shot-meter { bottom: 10px; padding: 8px }
-  .shot-meter svg { display: none }
+  .shot-hud { bottom: 10px; padding: 8px }
+  .shot-hud svg { display: none }
   .brand { padding: 6px }
   .settings { padding: 12px; gap: 10px }
   .levels button, .start-options button, nav button { min-height: 44px }
@@ -406,8 +420,11 @@ dialog .primary { margin-top: 28px; width: 100% }
   h1 { font-size: 44px }
   .hud { top: 6px }
   .score { font-size: 32px }
-  .serve-area { bottom: 10px }
+  .serve-area { bottom: 94px }
   .serve-area button { min-height: 44px }
+}
+@media (min-width: 630px) and (max-height: 610px) {
+  .serve-area { bottom: 10px }
 }
 @media (max-height: 490px) and (orientation: landscape) {
   .lobby { max-height: calc(100dvh - 16px) }

@@ -1,6 +1,6 @@
-import { clamp, halfLength, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
+import { clamp, fullStamina, halfLength, smashCost, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
 import { botLevels, botRunSpeed, botServe, planReturn } from "./aiBot";
-import { fly, hitBall, intercept, step } from "./flight";
+import { fly, hitBall, intercept, shotShape, step } from "./flight";
 
 const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
@@ -123,7 +123,15 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     timing = 0.075;
   }
   const { speed, recovery, late, sprint } = matchTempo(g);
+  // Resolve fatigue only at actual contact, for both humans and bots.
+  // A tired player still makes a controlled return along the chosen path.
+  if (!serving && p.stamina < smashCost && shotShape(shot).name === "Smash") {
+    shot = { ...shot, power: 0.68 };
+  }
   g.shotName = hitBall(b, side, shot, timing, serving, speed);
+  if (!serving) {
+    p.stamina = g.shotName === "Smash" ? p.stamina - smashCost : Math.min(fullStamina, p.stamina + 1);
+  }
   g.shotKmh = Math.round(Math.hypot(b.vx, b.vy, b.vz) * 3.6);
   if (side === 1) {
     g.myKmh = g.shotKmh;

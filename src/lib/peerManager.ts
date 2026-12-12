@@ -1,5 +1,5 @@
 import type { DataConnection, Peer } from "peerjs";
-import { calls, clamp, gameStateRef, resetMatch, shotNames, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
+import { calls, clamp, fullStamina, gameStateRef, resetMatch, shotNames, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
 import { impact, startCountdown, strike } from "./physics";
 import { peakWindowMs } from "./swing";
 
@@ -24,13 +24,14 @@ type Session = {
   ready: boolean;
   localReady?: boolean;
   supportsTiming?: boolean;
+  supportsStamina?: boolean;
   motion?: boolean;
   rtt?: number;
 };
 
 const sessions: Record<Mode, Session> = { match: { ready: false }, racket: { ready: false } };
 
-function send(mode: Mode, message: string | number | Stroke) {
+function send(mode: Mode, message: string | number | Stroke | { stamina: number }) {
   const { control } = sessions[mode];
   if (control?.open) control.send(message);
 }
@@ -68,6 +69,10 @@ export function swingRacket(shot: Stroke) {
 
 export function pauseFromRacket() {
   send("racket", "pause");
+}
+
+export function updateRacketStamina(stamina: number) {
+  send("racket", { stamina });
 }
 
 export function playStroke(shot: Stroke = tapShot) {
@@ -127,9 +132,12 @@ function encode(packet: Int16Array, sequence: number) {
   const flags = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
     (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6) | (limit << 8);
   const clock = g.phase === "countdown" ? g.startIn : g.eta;
+  // The animation uses 0..1000. Pack spent stamina above those ten bits
+  // only for updated peers. An older host always decodes as full stamina.
+  const spent = sessions.match.supportsStamina ? fullStamina - q.stamina : 0;
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
     p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
-    p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
+    p.swing * 1000, (spent << 10) | (q.swing * 1000), e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
     // Bits 0–3 hold the call and serve attempt, 4–11 speed, 12 a miss, 13–15 shot type.
     g.rally, Number.isFinite(clock) && !g.pending ? Math.round(clock * 1000) : noContact,
     calls.indexOf(g.call) | (g.secondServe ? 8 : 0) |
@@ -175,7 +183,8 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: 
   q.hand = packet[11] === 1 ? 1 : -1;
   p.hand = packet[12] === 1 ? 1 : -1;
   q.swing = packet[13]! / 1000;
-  p.swing = packet[14]! / 1000;
+  p.swing = (packet[14]! & 1023) / 1000;
+  p.stamina = Math.max(0, fullStamina - (packet[14]! >>> 10));
   g.call = calls[packet[21]! & 7] ?? "";
   g.secondServe = !!(packet[21]! & 8);
   g.phase = phase;
@@ -311,6 +320,7 @@ export async function openRoom(
   room: string | null, status: Status,
   ping: (ms: number) => void, ready: () => void,
   mode: Mode = "match",
+  onStamina?: (stamina: number) => void,
 ) {
   leaveRoom(mode);
   const session = sessions[mode];
@@ -371,7 +381,17 @@ export async function openRoom(
           else send("racket", action);
           return;
         }
-        if (racket && room) return;
+        if (racket && room) {
+          if (action && typeof action === "object" && "stamina" in action) {
+            const value = action.stamina;
+            if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= fullStamina) onStamina?.(value);
+          }
+          return;
+        }
+        if (!racket && !room && action === "stamina") {
+          session.supportsStamina = true;
+          return;
+        }
         if (!racket && !room && action === "timing") {
           session.supportsTiming = true;
           return;
@@ -417,7 +437,10 @@ export async function openRoom(
             g.phase = "waiting";
           } else if (!room) g.racket = true;
           session.stopStream = startStream(state, disconnected, ping, racket, !!room);
-          if (!racket && room) send("match", "timing");
+          if (!racket && room) {
+            send("match", "timing");
+            send("match", "stamina");
+          }
           status("connected", code);
           if (session.ready) ready();
         };

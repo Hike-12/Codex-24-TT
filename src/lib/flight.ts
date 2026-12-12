@@ -65,7 +65,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   b.vy = pace * Math.sin(pitch);
   // Angular velocities in rad/s. A rising brush adds topspin while a
   // sideways cut curves the flight toward the hitter's left or right.
-  b.hot = power >= 0.8 && (serving || (lob < 0.42 && cut < 0.4));
+  b.hot = serving ? power >= 0.8 : name === "Smash";
   b.spin = serving ? 120 + 52 * tilt + 45 * lift :
     (75 + 165 * power + 62 * tilt + 68 * brush) * (1 - lob - cut) + 35 * lob - 90 * cut;
   b.spin = b.spin * factor + spinShare * extraDrop * (1 + air * drag * distance / 3) / (spinLift * pace);

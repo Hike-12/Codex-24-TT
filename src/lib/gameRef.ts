@@ -15,10 +15,13 @@ export const halfWidth = 4.115;
 export const halfLength = 11.885;
 export const serviceLine = 6.4;
 export const radius = 0.034;
+// Two regular returns earn one smash. Each player can bank two smashes.
+export const smashCost = 2;
+export const fullStamina = smashCost * 2;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 function player(side: Side) {
-  return { x: 0, z: side * 12, target: 0, depth: 12, vx: 0, swing: 0, contactY: 1.2, hand: 1 as Side };
+  return { x: 0, z: side * 12, target: 0, depth: 12, vx: 0, swing: 0, stamina: fullStamina, contactY: 1.2, hand: 1 as Side };
 }
 export type Player = ReturnType<typeof player>;
 

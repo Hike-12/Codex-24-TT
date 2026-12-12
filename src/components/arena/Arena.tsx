@@ -26,7 +26,7 @@ function Simulation({ onPhase, clockTick }: Pick<Props, "onPhase" | "clockTick">
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [render]);
-  const previous = useRef({ phase: "", kmh: 0, shot: "" });
+  const previous = useRef({ phase: "", kmh: 0, shot: "", stamina: -1 });
   const effect = useRef(0);
   const points = useRef(0);
   const samples = useRef({ seconds: 0, frames: 0 });
@@ -53,8 +53,9 @@ function Simulation({ onPhase, clockTick }: Pick<Props, "onPhase" | "clockTick">
     if (score > points.current && g.role !== "demo") playPoint(g.winner === 1, g.phase === "over", g.rally);
     points.current = score;
     const last = previous.current;
-    if (g.role !== "demo" && (last.phase !== g.phase || last.kmh !== g.myKmh || last.shot !== g.myShot)) {
-      previous.current = { phase: g.phase, kmh: g.myKmh, shot: g.myShot };
+    const stamina = g.playerPaddle.stamina;
+    if (g.role !== "demo" && (last.phase !== g.phase || last.kmh !== g.myKmh || last.shot !== g.myShot || last.stamina !== stamina)) {
+      previous.current = { phase: g.phase, kmh: g.myKmh, shot: g.myShot, stamina };
       onPhase();
     }
   }, -1);

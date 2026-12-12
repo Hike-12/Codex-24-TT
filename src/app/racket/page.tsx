@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Crosshair, Pause, Smartphone } from "lucide-react";
 import { SensitivityControl } from "@/components/SensitivityControl";
+import { StaminaBar } from "@/components/StaminaBar";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
-import { clamp } from "@/lib/gameRef";
+import { clamp, fullStamina } from "@/lib/gameRef";
 import { leaveRoom, markReady, openRoom, pauseFromRacket, swingRacket, tapShot } from "@/lib/peerManager";
 
 export default function Racket() {
   const [code, setCode] = useState("");
+  const [stamina, setStamina] = useState(fullStamina);
   const [status, setStatus] = useState<"idle" | "joining" | "connected" | "failed" | "closed">("idle");
   const { mode, calibrate, disable, sensitivity, changeSensitivity } = useGyroPaddle(swingRacket);
   const drag = useRef<{ x: number; y: number; time: number } | null>(null);
@@ -52,12 +54,13 @@ export default function Racket() {
     event.preventDefault();
     if (code.length !== 4) return;
     void calibrate();
+    setStamina(fullStamina);
     setStatus("joining");
     void openRoom(code, (status) => {
       if (status === "waiting") return;
       if (status !== "connected") disable();
       setStatus(status);
-    }, () => {}, () => {}, "racket");
+    }, () => {}, () => {}, "racket", setStamina);
   }
 
   return (
@@ -91,6 +94,7 @@ export default function Racket() {
             onClick={event => { if (!event.detail) swingRacket(tapShot); }}>
             <span>{touch ? "Swipe to swing" : "Racket ready"}</span>
             Tap to serve or smash</button>}
+          {ready && <StaminaBar value={stamina} />}
           <SensitivityControl value={sensitivity} onChange={changeSensitivity} />
           <button className="primary" disabled={mode === "calibrating"} onClick={calibrate}>
             <Crosshair />{mode === "gyro" ? "Recenter" : mode === "calibrating" ? "Hold still" : "Calibrate"}

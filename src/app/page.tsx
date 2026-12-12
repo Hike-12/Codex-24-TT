@@ -10,10 +10,11 @@ import { CameraSelect } from "@/components/CameraSelect";
 import { Lobby, type LobbyState } from "@/components/Lobby";
 import { MatchClock } from "@/components/MatchClock";
 import { SensitivityControl } from "@/components/SensitivityControl";
+import { StaminaBar } from "@/components/StaminaBar";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
-import { clamp, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
+import { clamp, fullStamina, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
 import { setSound, unlockAudio } from "@/lib/audio";
-import { command, leaveRoom, markReady, openRoom, playStroke } from "@/lib/peerManager";
+import { command, leaveRoom, markReady, openRoom, playStroke, updateRacketStamina } from "@/lib/peerManager";
 
 const Arena = dynamic(() => import("@/components/arena/Arena"), { ssr: false });
 type Screen = "menu" | "calibrate" | "match" | "recenter" | "pair";
@@ -48,11 +49,15 @@ export default function Game() {
   const ping = useRef<HTMLSpanElement>(null);
   const clockTick = useRef<(() => void) | null>(null);
   const rtt = useRef<number | null>(null);
-  const [{ kmh, shot }, setShotHud] = useState({ kmh: 0, shot: "" });
+  const [{ kmh, shot, stamina }, setShotHud] = useState({ kmh: 0, shot: "", stamina: fullStamina });
   const syncPhase = useCallback(() => {
-    setPhase(gameStateRef.current.phase);
-    setShotHud({ kmh: gameStateRef.current.myKmh, shot: gameStateRef.current.myShot });
+    const g = gameStateRef.current;
+    setPhase(g.phase);
+    setShotHud({ kmh: g.myKmh, shot: g.myShot, stamina: g.playerPaddle.stamina });
   }, []);
+  useEffect(() => {
+    if (paired) updateRacketStamina(menu || !racket ? fullStamina : stamina);
+  }, [paired, menu, racket, stamina]);
 
   function back(tab: "ai" | "online" | "motion") {
     disableGyro();
@@ -127,7 +132,7 @@ export default function Game() {
     void openRoom(room, (status, code) => {
       if (status === "connected") {
         setPhase("waiting");
-        setShotHud({ kmh: 0, shot: "" });
+        setShotHud({ kmh: 0, shot: "", stamina: fullStamina });
         if (gameStateRef.current.racket) {
           markReady();
           setScreen("match");
@@ -256,12 +261,14 @@ export default function Game() {
           </div>}
         {(phase === "countdown" || phase === "rally") &&
           <MatchClock clockTick={clockTick} phase={phase} localMotion={gyro.mode === "gyro"} />}
-        {kmh > 0 && phase !== "over" && phase !== "paused" &&
-          <output className="shot-meter" aria-label="Your last shot speed">
-            <Gauge aria-hidden="true" /><b>{kmh}</b> km/h
-            {shot && <strong>{shot}</strong>}
-            <span style={{ width: Math.min(100, kmh / 2.1) + "%" }} />
-          </output>}
+        {phase !== "over" && phase !== "paused" && phase !== "waiting" &&
+          <div className="shot-hud">
+            {kmh > 0 && <output className="shot-meter" aria-label="Your last shot speed">
+              <Gauge aria-hidden="true" /><b>{kmh}</b> km/h
+              {shot && <strong>{shot}</strong>}
+            </output>}
+            <StaminaBar value={stamina} />
+          </div>}
         {phase === "point" && <p className="point" role="status">
           {callLabel && <strong>{callLabel} · </strong>}
           {g.call === "Let" ? "Replay serve" : g.secondServe ? "Second serve" : g.winner === 1 ? "Your point" : "Opponent scores"}

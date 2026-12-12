@@ -595,6 +595,90 @@ test("a missed swing never earns contact speed, a return, or an impact pulse", (
   }
 });
 
+// Put a playable, already bounced ball in front of the racket.
+function atContact(side: Side) {
+  const g = gameStateRef.current;
+  g.phase = "rally";
+  g.lastHit = side === 1 ? -1 : 1;
+  g.landed = true;
+  g.pending = null;
+  g.reachLimit = Infinity;
+  g.eta = 0;
+  Object.assign(side === 1 ? g.playerPaddle : g.opponentPaddle, { swing: 0, x: 0, z: 12 * side });
+  Object.assign(g.ball, { x: 0, y: 1, z: 11.57 * side });
+  return g;
+}
+
+test("each player can smash twice, then needs two real returns to recover one smash", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const side of [1, -1] as const) {
+    resetMatch();
+    const player = side === 1 ? g.playerPaddle : g.opponentPaddle;
+    const other = side === 1 ? g.opponentPaddle : g.playerPaddle;
+    const hits: number[] = [];
+    g.onHit = (_, speed) => hits.push(speed);
+    for (const [expected, energy] of [["Smash", 2], ["Smash", 0], ["Drive", 1], ["Drive", 2], ["Smash", 0]] as const) {
+      atContact(side);
+      const before = player.stamina;
+      strike(g, side, examples.Smash);
+      strike(g, side, examples.Smash);
+      assert.equal(player.stamina, before);
+      advance(g, step);
+      assert.equal(g.shotName, expected);
+      assert.equal(g.ball.hot, expected === "Smash");
+      assert.equal(player.stamina, energy);
+      assert.equal(other.stamina, 4);
+    }
+    assert.deepEqual(hits, [2, 2, 1, 1, 2]);
+    g.onHit = undefined;
+    resetMatch();
+    assert.equal(g.playerPaddle.stamina, 4);
+    assert.equal(g.opponentPaddle.stamina, 4);
+  }
+});
+
+test("waiting, serving, missing and point breaks cannot spend or farm stamina", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  g.playerPaddle.stamina = 1;
+  advance(g, 0.1);
+  strike(g, 1, neutral);
+  assert.equal(g.playerPaddle.stamina, 1);
+  atContact(-1);
+  strike(g, -1, examples.Smash);
+  g.opponentPaddle.x = 7;
+  advance(g, step);
+  assert.equal(g.call, "Missed");
+  assert.equal(g.opponentPaddle.stamina, 4);
+  for (let i = 0; i < 12; i++) advance(g, 0.1);
+  assert.equal(g.playerPaddle.stamina, 1);
+});
+
+test("the Elite bot spends its own charges and ordinary spin shots replenish them", () => {
+  const g = gameStateRef.current;
+  g.role = "solo";
+  g.difficulty = "elite";
+  resetMatch();
+  for (const energy of [2, 0, 1]) {
+    atContact(-1);
+    g.botPower = 0.92;
+    advance(g, step);
+    assert.equal(g.opponentPaddle.stamina, energy);
+    assert.equal(g.shotName, energy === 1 ? "Drive" : "Smash");
+  }
+  g.playerPaddle.stamina = 0;
+  for (const name of ["Topspin", "Lob", "Slice", "Drive", "Drive"] as const) {
+    atContact(1);
+    strike(g, 1, examples[name]);
+    advance(g, step);
+    assert.equal(g.shotName, name);
+    assert.equal(g.ball.hot, false);
+  }
+  assert.equal(g.playerPaddle.stamina, 4);
+});
+
 test("a tiebreak continues at 7 to 6 until the lead reaches two", () => {
   const g = gameStateRef.current;
   g.role = "host";
