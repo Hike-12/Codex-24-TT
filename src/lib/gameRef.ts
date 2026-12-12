@@ -4,7 +4,8 @@ export type Phase = "ready" | "rally" | "point" | "over" | "paused";
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
 export type Stroke = { hand: Side; power: number; roll: number; tilt: number; across?: number; lift?: number };
-export const calls = ["", "Net", "Wide", "Long", "Short"] as const;
+// Keep the retired call's slot so older peers still decode "Short" as 4.
+export const calls = ["", "Net", "Wide", "", "Short"] as const;
 export type Call = typeof calls[number];
 export const views = ["Baseline", "High court", "First person"] as const;
 export type View = typeof views[number];

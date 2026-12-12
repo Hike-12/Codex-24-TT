@@ -1,4 +1,4 @@
-import { clamp, halfLength, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
+import { clamp, halfLength, halfWidth, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
 import { planReturn } from "./aiBot";
 import { fly, hitBall, intercept, step } from "./flight";
 
@@ -55,12 +55,11 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   }
   if (!serving && (bot || demo)) {
     const aim = bot ? g.botAim : Math.sin(g.rally * 2.27 + 0.8) * 2.4;
-    const angle = Math.atan2((aim - b.x) * side, 11 + b.z * side) * 180 / Math.PI;
-    shot = { ...shot, roll: clamp(angle / 11.5, -1, 1), tilt: (shot.power - 0.45) * 0.55 };
+    shot = { ...shot, roll: aim * side / halfWidth, tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
   hitBall(b, side, shot, timing, serving);
-  const incoming = intercept(b, opposite(side), serving);
+  const incoming = intercept(b, opposite(side));
   g.eta = incoming?.time ?? 5;
   g.call = "";
   g.landed = false;
@@ -104,7 +103,7 @@ function rally(g: Game) {
   // Preserve a little timing forgiveness around the contact frame.
   const dt = g.eta <= 0 ? step * 0.28 : step;
   g.eta -= step;
-  const event = fly(b, dt, side, g.rally === 1 && !g.landed);
+  const event = fly(b, dt, side);
   if (!event) return;
   if (g.landed) return point(g, g.lastHit);
   if (event === "Net") impact(g, "net", 1, b.x, 0);

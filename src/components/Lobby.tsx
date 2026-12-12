@@ -108,9 +108,9 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
       <dialog ref={help} className="card" aria-labelledby="help-heading">
         <button className="icon close" aria-label="Close" onClick={() => help.current?.close()}><X /></button>
         <h2 id="help-heading">How to play</h2>
-        <p><Smartphone />Swing your arm or flick your wrist. Swing across to steer, brush up for topspin or tilt back for a lob. A hard, flat shot can go long.</p>
+        <p><Smartphone />Swing or roll your wrist left or right to aim. Brush up for topspin or tilt back for a lob.</p>
         <p><MousePointer2 />Click or tap either side of the court to aim. Press Space for a power shot. On the phone, swipe to aim or tap to smash.</p>
-        <p><Gamepad2 />Your player runs automatically. Swing early for crosscourt or late for the line. Either service box counts. Two faults lose the point. First to 7 wins.</p>
+        <p><Gamepad2 />Your player runs automatically. A straight swing goes crosscourt if early or down the line if late. Deep serves count. Two faults lose the point. First to 7 wins.</p>
         <button className="primary" onClick={() => help.current?.close()}>Got it</button>
       </dialog>
     </div>

@@ -82,7 +82,7 @@ export default function Racket() {
         <Smartphone className="reticle" />
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
-          <p role="status">{mode === "gyro" ? "Swing your arm or flick your wrist. Roll to aim. Serve into either box." :
+          <p role="status">{mode === "gyro" ? "Swing or flick to hit. Swing left or right to aim, or roll your wrist." :
             touch ? "Motion unavailable. Swipe left or right to aim, up for topspin or down for a lob." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"

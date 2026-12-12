@@ -25,7 +25,7 @@ export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number
 
 export function wristAngle(delta: number) {
   const degrees = (delta + 540) % 360 - 180;
-  return Math.sign(degrees) * clamp((Math.abs(degrees) - 4) / 56, 0, 1);
+  return Math.sign(degrees) * clamp((Math.abs(degrees) - 3) / 52, 0, 1);
 }
 
 export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
@@ -36,9 +36,18 @@ export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
   // A straight arm drive and a wrist flick can each make a full stroke.
   // When combined, weight the stronger signal to avoid doubling the force.
   const power = clamp(Math.max(flick, drive) + 0.27 * Math.min(flick, drive), 0.14, 1);
+  // A sideways push is the most direct cue. With a wrist-only flick,
+  // positive gamma rolls right and positive alpha swings the phone tip left.
+  const wrist = Math.abs(peak.gamma) >= Math.abs(peak.alpha) ? peak.gamma : -peak.alpha;
+  const wristWeight = clamp(1 - Math.abs(peak.roll) / 0.2, 0, 1);
+  const across = Math.abs(push.lateral) >= 2 ? push.lateral / 22 :
+    Math.abs(wrist) >= 65 ? wristWeight * wrist / 850 : 0;
+  // A tilted grip during a strong arm swing shouldn't send it backwards.
+  const rollWeight = push.lateral * peak.roll < 0 ? clamp((9 - Math.abs(push.lateral)) / 6, 0, 1) : 1;
   return {
-    hand: (Math.abs(peak.alpha) > 65 ? peak.alpha : push.lateral) < 0 ? -1 : 1, power, roll: peak.roll, tilt: peak.tilt,
-    across: clamp(push.lateral / 24 - peak.gamma / 950, -1, 1),
+    hand: (Math.abs(peak.alpha) > 65 ? peak.alpha : push.lateral) < 0 ? -1 : 1,
+    power, roll: peak.roll * rollWeight, tilt: peak.tilt,
+    across: clamp(across, -1, 1),
     lift: clamp(push.vertical / 24 + peak.beta / 990, -1, 1),
   };
 }
@@ -63,8 +72,14 @@ export function swingDetector(emit: (shot: Stroke) => void) {
     const speed = Math.hypot(motion.alpha, motion.beta, motion.gamma);
     const { force } = motion;
     if (pending) {
-      if (speed > pending.speed) pending.fastest = motion;
-      if (force > pending.push.force) pending.push = motion;
+      // A fast reversal is braking, not a new direction for this stroke.
+      const first = pending.fastest;
+      if (speed > pending.speed &&
+          first.alpha * motion.alpha + first.beta * motion.beta + first.gamma * motion.gamma >= 0) {
+        pending.fastest = motion;
+      }
+      if (force > pending.push.force && (Math.abs(pending.push.lateral) < 2 ||
+          pending.push.lateral * motion.lateral > 0)) pending.push = motion;
       flush();
     }
     if (speed < 75 && force < 3) armed = true;
@@ -73,8 +88,8 @@ export function swingDetector(emit: (shot: Stroke) => void) {
     const recent = now - previousAt < 48 ? previous : undefined;
     previous = motion;
     previousAt = now;
-    const arm = force >= 13 || (force >= 8 && recent && recent.force >= 6);
-    const flick = speed >= 185 || (speed >= 145 && force >= 4);
+    const arm = force >= 12 || (force >= 7.5 && recent && recent.force >= 5.5);
+    const flick = speed >= 170 || (speed >= 135 && force >= 4);
     if (!arm && !flick) return false;
     const push = recent && recent.force > force ? recent : motion;
     pending = { fastest: motion, push, speed, start: now };
