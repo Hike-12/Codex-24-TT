@@ -26,10 +26,9 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [render]);
-  const previous = useRef("");
+  const previous = useRef({ phase: "", incoming: false, kmh: 0 });
   const effect = useRef(0);
   const points = useRef(0);
-  const cue = useRef(false);
   const samples = useRef({ seconds: 0, frames: 0 });
   useFrame(({ viewport, setDpr }, dt) => {
     const g = gameStateRef.current;
@@ -53,9 +52,10 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     if (score > points.current && g.role !== "demo") playPoint(g.winner === 1, g.phase === "over", g.rally);
     points.current = score;
     const incoming = g.phase === "rally" && g.lastHit === -1 && canSwing(g);
-    if (g.role !== "demo" && (previous.current !== g.phase || incoming !== cue.current)) {
-      previous.current = g.phase;
-      cue.current = incoming;
+    // With latency compensation the cue can close before the hit arrives.
+    const last = previous.current;
+    if (g.role !== "demo" && (last.phase !== g.phase || last.incoming !== incoming || last.kmh !== g.myKmh)) {
+      previous.current = { phase: g.phase, incoming, kmh: g.myKmh };
       onPhase(incoming);
     }
   }, -1);

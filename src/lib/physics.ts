@@ -5,6 +5,8 @@ import { fly, hitBall, intercept, step } from "./flight";
 const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
 const player = (g: Game, s: Side) => s === 1 ? g.playerPaddle : g.opponentPaddle;
+// The swing animation decays at 2.8 per second. Allow 300 ms for recovery.
+const recovering = (p: Player) => p.swing > 0.16;
 
 // Timing is in seconds on either side of predicted contact. Recovery is
 // the fraction of lateral displacement retained after hitting on the run.
@@ -23,8 +25,8 @@ function matchTempo(g: Game) {
 
 export function canSwing(g: Game) {
   const { early, late } = matchTempo(g);
-  const recovering = player(g, opposite(g.lastHit)).swing > 0.16;
-  return !recovering && g.pending !== "miss" && g.eta <= early * (g.ball.hot ? 0.88 : 1) && g.eta >= -late;
+  return !recovering(player(g, opposite(g.lastHit))) && g.pending !== "miss" &&
+    g.eta <= early * (g.ball.hot ? 0.88 : 1) && g.eta >= -late;
 }
 
 export function impact(g: Game, sound: Sound, speed: number, x: number, z: number) {
@@ -60,10 +62,9 @@ export function strike(g: Game, side: Side, shot: Stroke) {
     launch(g, side, shot, 0);
   } else if (g.phase === "rally" && g.lastHit !== side && !g.pending) {
     const p = player(g, side);
-    if (p.swing > 0.16) return;
     if (canSwing(g)) {
       g.pending = { ...shot, timing: g.eta };
-    } else {
+    } else if (!recovering(p)) {
       p.swing = 1;
       // Once the ball is on its final approach there is no second attempt.
       if (g.eta <= 0.48) g.pending = "miss";

@@ -44,10 +44,10 @@ export default function Game() {
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
   const rtt = useRef<number | null>(null);
-  const [swingNow, setSwingNow] = useState(false);
+  const [{ swingNow, kmh }, setShotHud] = useState({ swingNow: false, kmh: 0 });
   const syncPhase = useCallback((incoming: boolean) => {
     setPhase(gameStateRef.current.phase);
-    setSwingNow(incoming);
+    setShotHud({ swingNow: incoming, kmh: gameStateRef.current.myKmh });
   }, []);
 
   function back(tab: "ai" | "online") {
@@ -236,10 +236,10 @@ export default function Game() {
             {camera}
           </div>}
         {phase === "rally" && swingNow && <div className="serve-area"><p className="cue">Swing</p></div>}
-        {g.myKmh > 0 && phase !== "over" && phase !== "paused" &&
+        {kmh > 0 && phase !== "over" && phase !== "paused" &&
           <output className="shot-meter" aria-label="Your last shot speed">
-            <Gauge aria-hidden="true" /><b>{g.myKmh}</b> km/h
-            <span style={{ width: Math.min(100, g.myKmh / 2.1) + "%" }} />
+            <Gauge aria-hidden="true" /><b>{kmh}</b> km/h
+            <span style={{ width: Math.min(100, kmh / 2.1) + "%" }} />
           </output>}
         {phase === "point" && <p className="point" role="status">
           {callLabel && <strong>{callLabel} · </strong>}
