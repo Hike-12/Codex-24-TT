@@ -13,48 +13,52 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const lane = b.x * side;
   const line = Math.abs(lane) < 0.4 ? hand : Math.sign(lane);
   const early = clamp((timing - 0.075) / 0.2, -1, 1);
-  // Aim in metres from the centre of the opponent's court, even when
-  // hitting from a sideline. Timing steers only a neutral swing.
-  const direction = roll * 3.65 + across * 2.75;
-  const timingWeight = clamp(1 - Math.abs(direction) / 0.25, 0, 1);
+  // Blend timing with the intended direction in metres on the far court.
+  const direction = roll * 3.2 + across * 2.75;
+  const timingWeight = 1 - 0.5 * clamp(Math.abs(direction) / 3.2, 0, 1);
+  // Timing alone can steer up to a sideline. An over-angled stroke can
+  // still go wide, even when the timing is perfect.
+  const limit = Math.max(halfWidth - 0.2, Math.abs(direction));
   const target = serving ? direction * 0.9 :
-    direction - line * early * (early > 0 ? 2.5 : 1.5) * timingWeight;
+    clamp(direction - line * early * 2.6 * timingWeight, -limit, limit);
   const lob = Math.max(0, -tilt);
   // Meet a low ball with a more open face. Inside the baseline the player
   // takes some pace off the same stroke.
   const approach = clamp(11.5 - side * b.z, -1.7, 6);
   const pace = serving ? 26 + 11 * power :
-    (18.5 + 15.6 * power - 0.71 * approach) * (1 - 0.32 * lob);
+    (20.5 + 16.5 * power - 0.71 * approach) * (1 - 0.32 * lob);
   const pitch = serving ? 0.6 - 3.8 * power - 1.55 * tilt + 1.45 * lift :
-    13.6 - 5 * power - 3.4 * tilt + 12 * lob * lob + 4.5 * lift + 3 * (1 - b.y);
+    13.6 - 5 * power - 3.95 * tilt + 12 * lob * lob + 4.5 * lift + 3 * (1 - b.y);
   let flat = pace * Math.cos(pitch * radians);
   b.vy = pace * Math.sin(pitch * radians);
   // Angular velocities in rad/s. A rising brush adds topspin while a
   // sideways cut curves the flight toward the hitter's left or right.
-  b.spin = serving ? 110 + 52 * tilt + 45 * lift : 90 + power * 80 + 120 * tilt + 102 * lift;
-  b.slice = side * (across * 95 + roll * 35);
   b.hot = power >= 0.8 && lob < 0.45;
+  // Ramp up before the smash threshold so a harder swing keeps its pace
+  // instead of losing it to the baseline carry limit.
+  const extraSpin = Math.max(0, power - 0.5) * 165 * (1 - lob);
+  b.spin = serving ? 110 + 52 * tilt + 45 * lift : 90 + power * 80 + 120 * tilt + 102 * lift + extraSpin;
+  b.slice = side * (across * 95 + roll * 35);
 
-  // Estimate carry before adding lateral aim and sidespin. Ease the
-  // horizontal pace of deep lobs so the receiver stays inside the stadium.
+  // Account for the ball's sideways curve when aiming at the landing spot.
   const receiver = side === 1 ? -1 : 1;
   const maxCarry = b.z * side + halfLength;
   let carry = forwardCarry(b, receiver, flat);
-  for (let i = 0; i < 3 && carry > maxCarry + 0.05; i++) {
-    flat *= maxCarry / carry;
+  for (let i = 0; i < 3 && carry.distance > maxCarry + 0.05; i++) {
+    flat *= maxCarry / carry.distance;
     carry = forwardCarry(b, receiver, flat);
   }
-  const lateral = clamp((target - lane) / Math.max(1, carry), -0.75, 0.75);
+  const lateral = clamp((target - lane - side * carry.drift) / Math.max(1, carry.distance), -0.75, 0.75);
   b.vx = side * flat * lateral;
   b.vz = -side * flat * Math.sqrt(1 - lateral * lateral);
 }
 
 function forwardCarry(ball: Ball, receiver: Side, flat: number) {
-  const b = { ...ball, x: 0, vx: 0, vz: receiver * flat, slice: 0 };
+  const b = { ...ball, x: 0, vx: 0, vz: receiver * flat };
   for (let i = 0; i < 4 / step; i++) {
     if (fly(b, step, receiver)) break;
   }
-  return Math.abs(b.z - ball.z);
+  return { distance: Math.abs(b.z - ball.z), drift: b.x };
 }
 
 function bounce(b: Ball) {

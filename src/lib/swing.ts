@@ -2,7 +2,7 @@ import { clamp, type Stroke } from "./gameRef";
 
 export type MotionSample = {
   alpha: number; beta: number; gamma: number;
-  lateral: number; vertical: number; force: number;
+  vertical: number; force: number;
   tilt: number; roll: number;
 };
 
@@ -12,12 +12,10 @@ export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number
   if (![rate?.alpha, rate?.beta, rate?.gamma, a?.x, a?.y, a?.z].some(Number.isFinite)) return null;
   const finite = (n?: number | null) => n != null && Number.isFinite(n) ? n : 0;
   const x = finite(a?.x), y = finite(a?.y), z = finite(a?.z);
-  // Project gravity-free acceleration onto the grip's right and up axes.
-  // No position integration: a stationary phone never accumulates drift.
+  // Linear acceleration contributes power and lift, never left/right aim.
   const c = Math.cos(bank), s = Math.sin(bank);
   return {
     alpha: finite(rate?.alpha), beta: finite(rate?.beta), gamma: finite(rate?.gamma),
-    lateral: c * x + s * z,
     vertical: Math.sin(pitch) * y + Math.cos(pitch) * (c * z - s * x),
     force: Math.hypot(x, y, z), roll, tilt,
   };
@@ -25,76 +23,100 @@ export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number
 
 export function wristAngle(delta: number) {
   const degrees = (delta + 540) % 360 - 180;
-  return Math.sign(degrees) * clamp((Math.abs(degrees) - 3) / 52, 0, 1);
+  if (Math.abs(degrees) <= 10) return 0;
+  return Math.sign(degrees) * Math.min(1, (Math.abs(degrees) - 10) / 45);
+}
+
+export function wristHistory() {
+  const poses: { at: number; roll: number; tilt: number }[] = [];
+  function record(at: number, roll: number, tilt: number) {
+    poses.push({ at, roll, tilt });
+    // Keep one prior pose for phones that report orientation only on change.
+    while (poses.length > 1 && poses[1]!.at <= at - 120) poses.shift();
+  }
+  function before(now: number) {
+    let roll = 0, tilt = 0, count = 0;
+    let held;
+    for (const pose of poses) {
+      // Exclude the start of the flick, even if orientation arrives first.
+      if (pose.at > now - 30) break;
+      if (pose.at < now - 120) {
+        held = pose;
+        continue;
+      }
+      roll += pose.roll;
+      tilt += pose.tilt;
+      count++;
+    }
+    if (!count) return { roll: held?.roll ?? 0, tilt: held?.tilt ?? 0 };
+    return { roll: roll / count, tilt: tilt / count };
+  }
+  return { record, before };
 }
 
 export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
   const speed = Math.hypot(peak.alpha, peak.beta, peak.gamma);
-  const flick = clamp((speed - 95) / 585, 0, 1);
-  // Angular speed alone remains usable on devices without linear acceleration.
-  const drive = clamp((push.force - 2) / 24, 0, 1);
-  // A straight arm drive and a wrist flick can each make a full stroke.
-  // When combined, weight the stronger signal to avoid doubling the force.
-  const power = clamp(Math.max(flick, drive) + 0.27 * Math.min(flick, drive), 0.14, 1);
-  // A sideways push is the most direct cue. With a wrist-only flick,
-  // positive gamma rolls right and positive alpha swings the phone tip left.
+  const flick = clamp((speed - 110) / 320, 0, 1);
+  const drive = clamp((push.force - 4) / 12, 0, 1);
+  // A flick or a drive can reach full power alone. Add a smaller boost
+  // from the other sensor, leaving room for faster combined swings.
+  const strong = Math.max(flick, drive);
+  const combined = strong + 0.27 * Math.min(flick, drive) * (1 - strong);
+  const power = clamp(combined ** 0.8, 0.22, 1);
   const wrist = Math.abs(peak.gamma) >= Math.abs(peak.alpha) ? peak.gamma : -peak.alpha;
-  const wristWeight = clamp(1 - Math.abs(peak.roll) / 0.2, 0, 1);
-  const across = Math.abs(push.lateral) >= 2 ? push.lateral / 22 :
-    Math.abs(wrist) >= 65 ? wristWeight * wrist / 850 : 0;
-  // A tilted grip during a strong arm swing shouldn't send it backwards.
-  const rollWeight = push.lateral * peak.roll < 0 ? clamp((9 - Math.abs(push.lateral)) / 6, 0, 1) : 1;
+  const across = Math.abs(wrist) >= 65 ? wrist / 850 * (1 - Math.abs(peak.roll)) : 0;
   return {
-    hand: (Math.abs(peak.alpha) > 65 ? peak.alpha : push.lateral) < 0 ? -1 : 1,
-    power, roll: peak.roll * rollWeight, tilt: peak.tilt,
+    hand: peak.alpha < 0 ? -1 : 1,
+    power, roll: peak.roll, tilt: peak.tilt,
     across: clamp(across, -1, 1),
     lift: clamp(push.vertical / 24 + peak.beta / 990, -1, 1),
   };
 }
 
-// Strong strokes fire on the triggering sample. For softer strokes, keep at
-// most one more sensor sample so power can rise without a long peak search.
+export const peakWindowMs = 35;
+
 export function swingDetector(emit: (shot: Stroke) => void) {
   let armed = true, lastSwing = -Infinity;
-  let previous: MotionSample | undefined, previousAt = -Infinity;
-  let pending: { fastest: MotionSample; push: MotionSample; speed: number; start: number } | undefined;
+  let previousAt = -Infinity, minimum = Infinity;
+  let pending: { first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number } | undefined;
 
   function flush() {
     if (!pending) return;
-    const { fastest, push, start } = pending;
-    pending = previous = undefined;
-    armed = false;
-    lastSwing = start;
-    emit(strokeFromPeak(fastest, push));
+    const { first, fastest, push } = pending;
+    pending = undefined;
+    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, push));
   }
 
   function sample(motion: MotionSample, now: number) {
     const speed = Math.hypot(motion.alpha, motion.beta, motion.gamma);
     const { force } = motion;
+    const elapsed = now - lastSwing;
+    if (pending && elapsed > peakWindowMs) flush();
     if (pending) {
       // A fast reversal is braking, not a new direction for this stroke.
-      const first = pending.fastest;
+      const { first } = pending;
       if (speed > pending.speed &&
           first.alpha * motion.alpha + first.beta * motion.beta + first.gamma * motion.gamma >= 0) {
         pending.fastest = motion;
+        pending.speed = speed;
       }
-      if (force > pending.push.force && (Math.abs(pending.push.lateral) < 2 ||
-          pending.push.lateral * motion.lateral > 0)) pending.push = motion;
-      flush();
+      if (force > pending.push.force) pending.push = motion;
+      return false;
     }
-    if (speed < 75 && force < 3) armed = true;
-    if (!armed || now - lastSwing < 300) return false;
-
-    const recent = now - previousAt < 48 ? previous : undefined;
-    previous = motion;
+    if (speed < 50 && force < 2.5) armed = true;
+    // Recover even without a quiet sample. For sustained readings require
+    // a fresh rise so a single long follow-through doesn't auto-repeat.
+    const strength = Math.max(speed / 120, force / 8.5);
+    const sparse = now - previousAt > 80;
     previousAt = now;
-    const arm = force >= 12 || (force >= 7.5 && recent && recent.force >= 5.5);
-    const flick = speed >= 170 || (speed >= 135 && force >= 4);
-    if (!arm && !flick) return false;
-    const push = recent && recent.force > force ? recent : motion;
-    pending = { fastest: motion, push, speed, start: now };
-    if (speed >= 450 || force >= 16) flush();
-    return !!pending;
+    minimum = elapsed < 300 ? strength : Math.min(minimum, strength);
+    if (elapsed >= 320 && (sparse || minimum < 1 || strength >= minimum + 0.35)) armed = true;
+    if (!armed || elapsed < 300 || strength < 1) return false;
+    pending = { first: motion, fastest: motion, push: motion, speed };
+    armed = false;
+    minimum = strength;
+    lastSwing = now;
+    return true;
   }
 
   return { sample, flush };

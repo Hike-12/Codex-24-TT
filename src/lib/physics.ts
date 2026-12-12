@@ -36,7 +36,7 @@ function point(g: Game, winner: Side, call: Call = "") {
 export function strike(g: Game, side: Side, shot: Stroke) {
   if (g.phase === "ready" && g.server === side) {
     launch(g, side, shot, 0);
-  } else if (g.phase === "rally" && g.lastHit !== side && !g.pending && g.eta <= 0.36) {
+  } else if (g.phase === "rally" && g.lastHit !== side && !g.pending && g.eta <= 0.48) {
     g.pending = { ...shot, timing: g.eta };
   }
 }

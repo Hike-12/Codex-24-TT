@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "@/lib/gameRef";
-import { readMotion, swingDetector, wristAngle } from "@/lib/swing";
+import { peakWindowMs, readMotion, swingDetector, wristAngle, wristHistory } from "@/lib/swing";
 import { playStroke } from "@/lib/peerManager";
 
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
@@ -41,7 +41,8 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
 
       let neutral: { beta: number; gamma: number } | undefined;
       const detector = swingDetector(onSwing);
-      let roll = 0, tilt = 0, timer = 0;
+      const wrist = wristHistory();
+      let timer = 0;
       let pitch = Math.PI / 2, bank = 0;
       function orient(e: DeviceOrientationEvent) {
         if (e.beta === null || e.gamma === null) return;
@@ -49,19 +50,20 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
         pitch = e.beta * Math.PI / 180;
         bank = e.gamma * Math.PI / 180;
         neutral ??= { beta: e.beta, gamma: e.gamma };
-        roll = wristAngle(e.gamma - neutral.gamma);
-        tilt = wristAngle(neutral.beta - e.beta);
+        wrist.record(performance.now(), wristAngle(e.gamma - neutral.gamma), wristAngle(neutral.beta - e.beta));
       }
       function sample(e: DeviceMotionEvent) {
+        const now = performance.now();
+        const { tilt, roll } = wrist.before(now);
         const motion = readMotion(e, pitch, bank, tilt, roll);
         if (!motion) return;
         if (!active.current) {
           active.current = true;
           setMode("gyro");
         }
-        window.clearTimeout(timer);
-        if (detector.sample(motion, performance.now())) {
-          timer = window.setTimeout(detector.flush, 20);
+        if (detector.sample(motion, now)) {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(detector.flush, peakWindowMs);
         }
       }
       if (pose !== "denied") window.addEventListener("deviceorientation", orient);

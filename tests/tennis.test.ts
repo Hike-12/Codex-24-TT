@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { fly, hitBall, intercept, step } from "../src/lib/flight";
 import { gameStateRef, resetMatch, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, strike } from "../src/lib/physics";
-import { readMotion, strokeFromPeak, swingDetector, wristAngle } from "../src/lib/swing";
+import { readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
+const motion = { alpha: 0, beta: 0, gamma: 0, force: 0, vertical: 0, roll: 0, tilt: 0 };
 const neutral: Stroke = { hand: 1, power: 0.55, tilt: 0, roll: 0 };
 function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075, lane = 0) {
   const b = { x: lane * side, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 };
@@ -14,18 +15,18 @@ function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075, lane = 0) 
   assert.deepEqual(b, start);
   for (let i = 0; i < 960; i++) {
     const result = fly(b, step, side === 1 ? -1 : 1);
-    if (result) return { ...b, result, predicted };
+    if (result) return { ...b, result, predicted, start };
   }
   throw Error("Shot never landed");
 }
 
 test("the same wrist speed produces more pace with a stronger push", () => {
-  const sample = { alpha: -310, beta: 0, gamma: 0, lateral: 0, vertical: 0, force: 0, tilt: 0, roll: 0 };
+  const sample = { ...motion, alpha: -310 };
   const flick = strokeFromPeak(sample, sample);
   const drive = strokeFromPeak(sample, { ...sample, force: 15 });
   assert.equal(drive.hand, -1);
   assert.ok(drive.power > flick.power);
-  assert.ok(shot(drive).z < shot(flick).z);
+  assert.ok(Math.abs(shot(drive).start.vz) > Math.abs(shot(flick).start.vz));
 });
 
 test("swing path, timing and face angle steer shots on both sides", () => {
@@ -43,7 +44,7 @@ test("deliberate left and right aim beats timing from either sideline and baseli
     for (const sign of [-1, 1]) {
       for (const lane of [-4, 4]) {
         for (const timing of [-0.14, 0.35]) {
-          for (const input of [{ roll: sign * 0.25 }, { across: sign * 0.35 }]) {
+          for (const input of [{ roll: sign * 0.8 }, { across: sign * 0.85 }]) {
             const ball = shot(input, side, timing, lane);
             assert.equal(ball.result, "bounce");
             assert.ok(ball.x * side * sign > 0.5);
@@ -126,14 +127,16 @@ test("a straight arm swing or a wrist-only flick can independently trigger a sho
   const detector = swingDetector(shot => shots.push(shot));
   const arm = readMotion({ acceleration: { x: -17, y: 0, z: 0 } } as DeviceMotionEvent, 0, 0, 0, 0)!;
   const flick = readMotion({ rotationRate: { alpha: 510, beta: 0, gamma: 0 } } as DeviceMotionEvent, 0, 0, 0, 0)!;
-  const idle = { ...arm, lateral: 0, force: 0 };
+  const idle = { ...arm, force: 0 };
   detector.sample(arm, 0);
-  assert.equal(shots[0]?.hand, -1);
+  detector.flush();
+  assert.equal(shots[0]?.across, 0);
   detector.sample(flick, 30);
   detector.sample(idle, 150);
   detector.sample(flick, 210);
   assert.equal(shots.length, 1);
   detector.sample(flick, 400);
+  detector.flush();
   assert.equal(shots[1]?.hand, 1);
   assert.equal(shots.length, 2);
 });
@@ -153,34 +156,140 @@ test("serves beyond the service line are live for both receivers", () => {
   }
 });
 
-test("gentler arm swings and flicks keep their initial direction through braking", () => {
-  for (const sign of [-1, 1]) {
-    for (const [x, gamma, alpha] of [[12, 0, 0], [0, 175, 0], [0, 0, -175]] as const) {
-      const shots: Stroke[] = [];
-      const detector = swingDetector(shot => shots.push(shot));
-      const motion = (scale: number) => readMotion({
-        acceleration: { x: x * sign * scale },
-        rotationRate: { gamma: gamma * sign * scale, alpha: alpha * sign * scale },
-      } as DeviceMotionEvent, 0, 0, 0, x ? -0.6 * sign : 0)!;
-      assert.ok(detector.sample(motion(1), 0));
-      detector.sample(motion(-2), 16);
-      assert.equal(shots.length, 1);
-      assert.ok(shot(shots[0]!, 1, 0.35).x * sign > 0);
+test("arm and wrist power scale independently, including the smash threshold", () => {
+  for (const fraction of [0, 0.25, 0.5, 0.75, 0.85, 1, 1.5]) {
+    const expected = Math.max(0.22, Math.min(1, fraction ** 0.8));
+    const flick = strokeFromPeak({ ...motion, alpha: 110 + 320 * fraction }, motion);
+    const arm = strokeFromPeak(motion, { ...motion, force: 4 + 12 * fraction });
+    for (const stroke of [flick, arm]) {
+      assert.ok(Math.abs(stroke.power - expected) < 1e-6);
+      assert.equal(shot(stroke).hot, expected >= 0.8);
     }
   }
 });
 
-test("ignore small motion and keep one extra sample for a softer stroke", () => {
-  assert.equal(wristAngle(3), 0);
-  assert.ok(wristAngle(20) > 0.3 && wristAngle(20) < 0.35);
+test("a fixed 35 ms window captures the strongest aligned sample and freezes initial grip", () => {
   const shots: Stroke[] = [];
-  const detector = swingDetector(shot => shots.push(shot));
-  const sample = { alpha: 148, beta: 0, gamma: 0, lateral: 0, vertical: 0, force: 2, tilt: 0, roll: 0 };
-  for (let i = 0; i < 20; i++) detector.sample(sample, i * 16);
+  const detector = swingDetector(s => shots.push(s));
+  assert.ok(detector.sample({ ...motion, alpha: -120, roll: 0.2, tilt: 0.1 }, 0));
+  for (const [time, alpha] of [[9, -375], [18, -230], [27, 500]] as const) {
+    detector.sample({ ...motion, alpha, roll: -1, tilt: 1 }, time);
+  }
   assert.equal(shots.length, 0);
-  assert.equal(detector.sample({ ...sample, alpha: 215 }, 350), true);
-  detector.sample({ ...sample, alpha: 300 }, 366);
+  detector.sample({ ...motion, alpha: -600 }, 36);
   detector.flush();
   assert.equal(shots.length, 1);
-  assert.ok(shots[0]!.power > 0.3);
+  const hit = shots[0]!;
+  assert.equal(hit.hand, -1);
+  assert.equal(hit.roll, 0.2);
+  assert.equal(hit.tilt, 0.1);
+  assert.ok(hit.across! > 0);
+  assert.ok(Math.abs(hit.power - ((375 - 110) / 320) ** 0.8) < 1e-6);
+});
+
+test("trigger thresholds, quiet re-arm, cooldown and forced recovery through follow-through", () => {
+  const shots: Stroke[] = [];
+  const detector = swingDetector(s => shots.push(s));
+  const input = (time: number, gamma: number, force: number) => {
+    detector.sample({ ...motion, gamma, force }, time);
+    detector.flush();
+  };
+  input(0, 119, 8.49);
+  assert.equal(shots.length, 0);
+  input(10, 120, 0);
+  input(100, 90, 3);
+  input(310, 120, 0);
+  assert.equal(shots.length, 1);
+  input(320, 90, 3);
+  input(330, 0, 8.5);
+  assert.equal(shots.length, 2);
+  input(420, 49, 2.49);
+  input(629, 130, 0);
+  assert.equal(shots.length, 2);
+  input(630, 0, 8.5);
+  assert.equal(shots.length, 3);
+});
+
+test("a held follow-through never auto-repeats", () => {
+  const shots: Stroke[] = [];
+  const detector = swingDetector(s => shots.push(s));
+  for (let time = 0; time < 900; time += 10) detector.sample({ ...motion, alpha: 176 }, time);
+  assert.equal(shots.length, 1);
+  detector.sample({ ...motion, alpha: 325 }, 900);
+  detector.flush();
+  assert.equal(shots.length, 2);
+});
+
+test("wrist deadzone and roll saturate symmetrically, lateral acceleration cannot steer", () => {
+  for (const sign of [1, -1]) {
+    assert.ok(wristAngle(sign * 10) === 0);
+    assert.equal(wristAngle(sign * 32.5), sign * 0.5);
+    assert.equal(wristAngle(sign * 55), sign);
+    assert.equal(wristAngle(sign * 80), sign);
+  }
+  for (const roll of [0, 0.3, -0.7]) {
+    const peak = { ...motion, roll };
+    const push = (x: number) => readMotion({ acceleration: { x, y: 0, z: 0 } } as DeviceMotionEvent, 0, 0, 0, roll)!;
+    const left = strokeFromPeak(peak, push(-14));
+    const right = strokeFromPeak(peak, push(14));
+    assert.deepEqual(left, right);
+    assert.equal(left.across, 0);
+  }
+});
+
+test("the 120 ms grip history excludes pronation and holds a stationary pose", () => {
+  const grip = wristHistory();
+  assert.deepEqual(grip.before(0), { roll: 0, tilt: 0 });
+  grip.record(0, -1, 1);
+  grip.record(85, 0.25, -0.5);
+  grip.record(155, 0.75, 0);
+  grip.record(185, -1, 1);
+  assert.deepEqual(grip.before(200), { roll: 0.5, tilt: -0.25 });
+  grip.record(700, 0, 0);
+  assert.deepEqual(grip.before(705), { roll: -1, tilt: 1 });
+});
+
+test("timing still shapes a rolled shot from either side of the court", () => {
+  for (const side of [-1, 1] as const) {
+    for (const sign of [-1, 1]) {
+      const aimed = (t: number) => shot({ roll: 0.4 * sign }, side, t, 2 * sign).x * side * sign;
+      const center = aimed(0.075);
+      assert.ok(center > 1);
+      assert.ok(aimed(0.275) < center - 1);
+      assert.ok(aimed(-0.125) > center + 1);
+    }
+  }
+});
+
+test("the first stroke up to 480 ms early is buffered and played exactly once", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  strike(g, 1, neutral);
+  while (g.eta > 0.485) advance(g, step);
+  strike(g, -1, neutral);
+  assert.equal(g.pending, null);
+  while (g.eta > 0.48) advance(g, step);
+  strike(g, -1, { ...neutral, power: 1 });
+  strike(g, -1, neutral);
+  for (let i = 0; i < 125; i++) advance(g, step);
+  assert.equal(g.rally, 2);
+  assert.ok(g.ball.hot);
+});
+
+test("a faster swing delivers a faster playable ball after carry limiting", () => {
+  const powers = [0.22, 0.45, 0.65, 0.8, 1];
+  const shots = powers.map(power => shot({ power }));
+  for (const [i, ball] of shots.entries()) {
+    assert.equal(ball.result, "bounce");
+    assert.ok(ball.predicted);
+    const pace = Math.hypot(ball.start.vy, ball.start.vz);
+    assert.ok(Math.abs(pace - (20.5 + 16.5 * powers[i]!)) < 0.01);
+    if (i > 0) {
+      const previous = shots[i - 1]!;
+      assert.ok(Math.abs(ball.start.vz) > Math.abs(previous.start.vz));
+      assert.ok(ball.predicted.time < previous.predicted!.time);
+    }
+  }
+  assert.ok(shots[0]!.predicted!.time - shots[4]!.predicted!.time > 0.2);
 });
