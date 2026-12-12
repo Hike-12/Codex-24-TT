@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "@/lib/gameRef";
-import { peakWindowMs, readMotion, swingDetector, wristAngle, wristHistory } from "@/lib/swing";
+import { calibrateGrip, peakWindowMs, readMotion, swingDetector, wristHistory } from "@/lib/swing";
 import { playStroke } from "@/lib/peerManager";
 
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
@@ -39,7 +39,7 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       if (id !== request.current) return;
       if (!motion || rate === "denied") return setMode("unavailable");
 
-      let neutral: { beta: number; gamma: number } | undefined;
+      let grip: ReturnType<typeof calibrateGrip> | undefined;
       const detector = swingDetector(onSwing);
       const wrist = wristHistory();
       let timer = 0;
@@ -49,8 +49,10 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
         if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
         pitch = e.beta * Math.PI / 180;
         bank = e.gamma * Math.PI / 180;
-        neutral ??= { beta: e.beta, gamma: e.gamma };
-        wrist.record(performance.now(), wristAngle(e.gamma - neutral.gamma), wristAngle(neutral.beta - e.beta));
+        const yaw = Number.isFinite(e.alpha) ? e.alpha! : 0;
+        grip ??= calibrateGrip(yaw, e.beta, e.gamma);
+        const { roll, tilt } = grip(yaw, e.beta, e.gamma);
+        wrist.record(performance.now(), roll, tilt);
       }
       function sample(e: DeviceMotionEvent) {
         const now = performance.now();

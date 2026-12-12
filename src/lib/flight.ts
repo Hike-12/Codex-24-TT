@@ -1,4 +1,4 @@
-import { clamp, halfLength, halfWidth, radius, type Call, type Game, type Side, type Stroke } from "./gameRef";
+import { clamp, halfLength, halfWidth, radius, serviceLine, type Call, type Game, type Side, type Stroke } from "./gameRef";
 
 type Ball = Game["ball"];
 export const step = 1 / 240;
@@ -14,40 +14,36 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const line = Math.abs(lane) < 0.4 ? hand : Math.sign(lane);
   const early = clamp((timing - 0.075) / 0.2, -1, 1);
   // Blend timing with the intended direction in metres on the far court.
-  const direction = roll * 3.2 + across * 2.75;
-  const timingWeight = 1 - 0.5 * clamp(Math.abs(direction) / 3.2, 0, 1);
-  // Timing alone can steer up to a sideline. An over-angled stroke can
-  // still go wide, even when the timing is perfect.
-  const limit = Math.max(halfWidth - 0.2, Math.abs(direction));
-  const target = serving ? direction * 0.9 :
-    clamp(direction - line * early * 2.6 * timingWeight, -limit, limit);
-  const lob = Math.max(0, -tilt);
-  // Meet a low ball with a more open face. Inside the baseline the player
-  // takes some pace off the same stroke.
+  const direction = roll * 3.2 + across * 3.1;
+  const timingWeight = 1 - 0.5 * clamp(Math.abs(direction) / 2.8, 0, 1);
+  const target = serving ? direction * 0.9 : direction - line * early * 2.6 * timingWeight;
+  // Open the face or swing upward to trade forward speed for height.
+  // Scale the launch angle with power and distance from the net, leaving
+  // the actual landing point entirely to gravity, spin and drag.
+  const lob = clamp(Math.max(0, -tilt) + Math.max(0, lift) * 0.9, 0, 1);
   const approach = clamp(11.5 - side * b.z, -1.7, 6);
-  const pace = serving ? 26 + 11 * power :
-    (20.5 + 16.5 * power - 0.71 * approach) * (1 - 0.32 * lob);
-  const pitch = serving ? 0.6 - 3.8 * power - 1.55 * tilt + 1.45 * lift :
-    13.6 - 5 * power - 3.95 * tilt + 12 * lob * lob + 4.5 * lift + 3 * (1 - b.y);
-  let flat = pace * Math.cos(pitch * radians);
+  const soft = 1 - power;
+  const driveSpeed = 14 + 28 * power - 0.7 * approach;
+  const lobSpeed = 15.2 + 3 * power - 0.48 * approach;
+  const arc = lob * (1 + 0.48 * power * (1 - lob));
+  const pace = serving ? 22 + 22 * power : 1 / ((1 - arc) / driveSpeed + arc / lobSpeed);
+  const drivePitch = 6.5 + 22 * soft ** 3 + 1.7 * soft + 0.55 * power ** 16;
+  const pitch = serving ? -4.33 + 2.2 * soft + 2.2 * soft ** 2 + 2.7 * soft ** 3 - 1.55 * tilt + 1.8 * lift :
+    drivePitch + (34 - drivePitch) * lob - 2.6 * Math.max(0, tilt) - 3 * Math.max(0, tilt) ** 4 + 4 * Math.min(0, lift)
+    - 0.4 * approach + (3 - 0.6 * (power - 0.45)) * (1 - b.y);
+  const flat = pace * Math.cos(pitch * radians);
+  b.tape = false;
   b.vy = pace * Math.sin(pitch * radians);
   // Angular velocities in rad/s. A rising brush adds topspin while a
   // sideways cut curves the flight toward the hitter's left or right.
-  b.hot = power >= 0.8 && lob < 0.45;
-  // Ramp up before the smash threshold so a harder swing keeps its pace
-  // instead of losing it to the baseline carry limit.
-  const extraSpin = Math.max(0, power - 0.5) * 165 * (1 - lob);
-  b.spin = serving ? 110 + 52 * tilt + 45 * lift : 90 + power * 80 + 120 * tilt + 102 * lift + extraSpin;
+  b.hot = power >= 0.8 && (serving || lob < 0.45);
+  b.spin = serving ? 120 + 52 * tilt + 45 * lift :
+    (75 + 165 * power + 62 * tilt + 95 * lift) * (1 - lob) + 35 * lob;
   b.slice = side * (across * 95 + roll * 35);
 
   // Account for the ball's sideways curve when aiming at the landing spot.
   const receiver = side === 1 ? -1 : 1;
-  const maxCarry = b.z * side + halfLength;
-  let carry = forwardCarry(b, receiver, flat);
-  for (let i = 0; i < 3 && carry.distance > maxCarry + 0.05; i++) {
-    flat *= maxCarry / carry.distance;
-    carry = forwardCarry(b, receiver, flat);
-  }
+  const carry = forwardCarry(b, receiver, flat);
   const lateral = clamp((target - lane - side * carry.drift) / Math.max(1, carry.distance), -0.75, 0.75);
   b.vx = side * flat * lateral;
   b.vz = -side * flat * Math.sqrt(1 - lateral * lateral);
@@ -77,7 +73,7 @@ function bounce(b: Ball) {
 }
 
 // The prediction and the live ball use identical integration and line calls.
-export function fly(b: Ball, dt: number, receiver: Side): Call | "bounce" {
+export function fly(b: Ball, dt: number, receiver: Side, serving = false): Call | "bounce" {
   const { vx, vy, vz } = b;
   const speed = Math.hypot(vx, vy, vz);
   const resistance = air * drag * speed;
@@ -100,9 +96,16 @@ export function fly(b: Ball, dt: number, receiver: Side): Call | "bounce" {
     const t = z / (z - b.z);
     const cross = x + (b.x - x) * t;
     const net = 0.914 + 0.156 * (cross / 6.4) ** 2;
-    if (Math.abs(cross) <= 6.4 + radius && y + (b.y - y) * t <= net + radius) {
-      b.z = 0;
-      return "Net";
+    const clearance = y + (b.y - y) * t - net;
+    if (Math.abs(cross) <= 6.4 + radius && clearance <= radius) {
+      if (clearance <= 0) {
+        b.z = 0;
+        return "Net";
+      }
+      // A glancing tape clip can still drop over the net.
+      b.tape = true;
+      b.vz *= 0.72;
+      b.vy *= 0.35;
     }
   }
   if (b.y > radius || b.vy >= 0) return "";
@@ -112,15 +115,17 @@ export function fly(b: Ball, dt: number, receiver: Side): Call | "bounce" {
   b.y = radius;
   if (b.z * receiver < 0) return "Short";
   if (Math.abs(b.x) > halfWidth + radius) return "Wide";
+  if (b.z * receiver > (serving ? serviceLine : halfLength) + radius) return "Long";
+  if (serving && b.tape) return "Let";
   bounce(b);
   return "bounce";
 }
 
-export function intercept(ball: Ball, receiver: Side) {
+export function intercept(ball: Ball, receiver: Side, serving = false) {
   const b = { ...ball };
   let bounceTime = 0;
   for (let i = 1; i <= 4 / step; i++) {
-    const event = fly(b, step, receiver);
+    const event = fly(b, step, receiver, serving && !bounceTime);
     const time = i * step;
     if (event === "bounce" && !bounceTime) bounceTime = time;
     else if (event) return null;

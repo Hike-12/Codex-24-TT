@@ -1,17 +1,17 @@
 export type Side = 1 | -1;
-export type Difficulty = "rookie" | "club" | "pro";
+export type Difficulty = "rookie" | "club" | "pro" | "elite";
 export type Phase = "ready" | "rally" | "point" | "over" | "paused";
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
 export type Stroke = { hand: Side; power: number; roll: number; tilt: number; across?: number; lift?: number };
-// Keep the retired call's slot so older peers still decode "Short" as 4.
-export const calls = ["", "Net", "Wide", "", "Short"] as const;
+export const calls = ["", "Net", "Wide", "Long", "Short", "Missed", "Let"] as const;
 export type Call = typeof calls[number];
 export const views = ["Baseline", "High court", "First person"] as const;
 export type View = typeof views[number];
 
 export const halfWidth = 4.115;
 export const halfLength = 11.885;
+export const serviceLine = 6.4;
 export const radius = 0.034;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -28,8 +28,9 @@ function match() {
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     landed: false, rally: 0, eta: 0, secondServe: false, call: "" as Call,
+    shotKmh: 0, myKmh: 0,
     pending: null as (Stroke & { timing: number }) | null,
-    ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 },
+    ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false },
     playerPaddle: player(1), opponentPaddle: player(-1),
     rings: Array.from({ length: 2 }, () => ({ x: 0, z: 0, age: 1 })),
     ringIndex: 0, botMiss: false, botDelay: 0, botAim: 0, botPower: 0,

@@ -27,6 +27,26 @@ export function wristAngle(delta: number) {
   return Math.sign(degrees) * Math.min(1, (Math.abs(degrees) - 10) / 45);
 }
 
+// Transform the calibrated screen normal into the current phone frame
+// using the device Z-X-Y rotation order. This also works across a yaw wrap.
+export function calibrateGrip(alpha: number, beta: number, gamma: number) {
+  const rad = Math.PI / 180;
+  const nx = Math.sin(gamma * rad);
+  const ny = -Math.sin(beta * rad) * Math.cos(gamma * rad);
+  const nz = Math.cos(beta * rad) * Math.cos(gamma * rad);
+  return (yaw: number, pitch: number, bank: number) => {
+    const turn = (alpha - yaw) * rad;
+    const x = nx * Math.cos(turn) - ny * Math.sin(turn);
+    const y = nx * Math.sin(turn) + ny * Math.cos(turn);
+    const up = y * Math.cos(pitch * rad) + nz * Math.sin(pitch * rad);
+    const normal = nz * Math.cos(pitch * rad) - y * Math.sin(pitch * rad);
+    return {
+      roll: wristAngle(bank - Math.atan2(x, normal) / rad),
+      tilt: wristAngle(-Math.asin(clamp(up, -1, 1)) / rad),
+    };
+  };
+}
+
 export function wristHistory() {
   const poses: { at: number; roll: number; tilt: number }[] = [];
   function record(at: number, roll: number, tilt: number) {
@@ -56,20 +76,27 @@ export function wristHistory() {
 
 export function strokeFromPeak(peak: MotionSample, push: MotionSample): Stroke {
   const speed = Math.hypot(peak.alpha, peak.beta, peak.gamma);
-  const flick = clamp((speed - 110) / 320, 0, 1);
-  const drive = clamp((push.force - 4) / 12, 0, 1);
+  const flick = Math.max(0, (speed - 110) / 320);
+  const drive = Math.max(0, (push.force - 4) / 12);
   // A flick or a drive can reach full power alone. Add a smaller boost
   // from the other sensor, leaving room for faster combined swings.
-  const strong = Math.max(flick, drive);
-  const combined = strong + 0.27 * Math.min(flick, drive) * (1 - strong);
+  const peakForce = Math.max(flick, drive);
+  // Leave headroom above a normal smash for a full, overhit swing.
+  const strong = Math.min(1, peakForce - 0.75 * Math.max(0, peakForce - 0.85));
+  const combined = strong + 0.27 * Math.min(flick, drive, 1) * (1 - strong);
   const power = clamp(combined ** 0.8, 0.22, 1);
-  const wrist = Math.abs(peak.gamma) >= Math.abs(peak.alpha) ? peak.gamma : -peak.alpha;
-  const across = Math.abs(wrist) >= 65 ? wrist / 850 * (1 - Math.abs(peak.roll)) : 0;
+  // Blend the two axes continuously so a diagonal swing cannot flip from
+  // left to right when the strongest rotation axis changes by a degree.
+  const { gamma, alpha, beta } = peak;
+  const wrist = (gamma * Math.abs(gamma) - alpha * Math.abs(alpha)) / Math.max(1, Math.hypot(gamma, alpha));
+  const across = Math.abs(wrist) <= 55 ? 0 : (wrist - Math.sign(wrist) * 55) / 435;
+  const vertical = Math.sign(push.vertical) * Math.max(0, Math.abs(push.vertical) - 2);
+  const brush = Math.sign(beta) * Math.max(0, Math.abs(beta) - 65);
   return {
-    hand: peak.alpha < 0 ? -1 : 1,
+    hand: alpha < -55 ? -1 : 1,
     power, roll: peak.roll, tilt: peak.tilt,
-    across: clamp(across, -1, 1),
-    lift: clamp(push.vertical / 24 + peak.beta / 990, -1, 1),
+    across: clamp(across, -1, 1) * (1 - 0.55 * Math.abs(peak.roll)),
+    lift: clamp(vertical / 14 + brush / 480, -1, 1),
   };
 }
 

@@ -2,21 +2,23 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, step } from "../src/lib/flight";
-import { gameStateRef, resetMatch, type Side, type Stroke } from "../src/lib/gameRef";
+import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, strike } from "../src/lib/physics";
-import { readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
+import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
 const motion = { alpha: 0, beta: 0, gamma: 0, force: 0, vertical: 0, roll: 0, tilt: 0 };
 const neutral: Stroke = { hand: 1, power: 0.55, tilt: 0, roll: 0 };
 function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075, lane = 0) {
-  const b = { x: lane * side, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 };
+  const b = { x: lane * side, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false };
   hitBall(b, side, { ...neutral, ...input }, timing, false);
   const start = { ...b };
+  let apex = b.y;
   const predicted = intercept(b, side === 1 ? -1 : 1);
   assert.deepEqual(b, start);
   for (let i = 0; i < 960; i++) {
     const result = fly(b, step, side === 1 ? -1 : 1);
-    if (result) return { ...b, result, predicted, start };
+    apex = Math.max(apex, b.y);
+    if (result) return { ...b, result, predicted, start, apex };
   }
   throw Error("Shot never landed");
 }
@@ -36,7 +38,8 @@ test("swing path, timing and face angle steer shots on both sides", () => {
     assert.ok(shot({ across: -0.6 }, side).x * side < -1);
     assert.ok(shot({}, side, 0.23).x * side < shot({}, side, -0.08).x * side);
     assert.ok(shot({ tilt: 0.5 }, side).z * side > shot({}, side).z * side);
-    assert.ok(shot({ lift: 0.55 }, side).spin > shot({ lift: -0.55 }, side).spin);
+    assert.ok(shot({ lift: 0.55 }, side).apex > shot({ lift: -0.55 }, side).apex + 1);
+    assert.ok(shot({ tilt: 0.5 }, side).start.spin > shot({}, side).start.spin);
   }
 });
 
@@ -142,23 +145,24 @@ test("a straight arm swing or a wrist-only flick can independently trigger a sho
   assert.equal(shots.length, 2);
 });
 
-test("serves beyond the service line are live for both receivers", () => {
+test("serves beyond either service line are faults, with one retry", () => {
   const g = gameStateRef.current;
   g.role = "host";
   for (const side of [-1, 1] as const) {
     resetMatch();
     g.server = side;
     strike(g, side, { ...neutral, tilt: -1 });
-    for (let i = 0; i < 480 && !g.landed; i++) advance(g, step);
-    assert.ok(g.landed && g.ball.z * side < -6.4);
-    assert.equal(g.phase, "rally");
-    assert.equal(g.call, "");
-    assert.ok(g.eta < 1);
+    for (let i = 0; i < 480 && g.phase === "rally"; i++) advance(g, step);
+    assert.equal(g.phase, "point");
+    assert.equal(g.call, "Long");
+    assert.ok(g.secondServe);
+    assert.equal(g.server, side);
+    assert.equal(g.localScore + g.awayScore, 0);
   }
 });
 
 test("arm and wrist power scale independently, including the smash threshold", () => {
-  for (const fraction of [0, 0.25, 0.5, 0.75, 0.85, 1, 1.5]) {
+  for (const fraction of [0, 0.25, 0.5, 0.75, 0.85, 1.5]) {
     const expected = Math.max(0.22, Math.min(1, fraction ** 0.8));
     const flick = strokeFromPeak({ ...motion, alpha: 110 + 320 * fraction }, motion);
     const arm = strokeFromPeak(motion, { ...motion, force: 4 + 12 * fraction });
@@ -278,21 +282,27 @@ test("the first stroke up to 480 ms early is buffered and played exactly once", 
   assert.ok(g.ball.hot);
 });
 
-test("a faster swing delivers a faster playable ball after carry limiting", () => {
-  const powers = [0.22, 0.45, 0.65, 0.8, 1];
+test("baseline drives gain speed and shorten reaction time, with headroom to overhit", () => {
+  const powers = [0.22, 0.45, 0.65, 0.8, 0.9];
   const shots = powers.map(power => shot({ power }));
   for (const [i, ball] of shots.entries()) {
     assert.equal(ball.result, "bounce");
     assert.ok(ball.predicted);
     const pace = Math.hypot(ball.start.vy, ball.start.vz);
-    assert.ok(Math.abs(pace - (20.5 + 16.5 * powers[i]!)) < 0.01);
+    assert.ok(Math.abs(pace - (14 + 28 * powers[i]!)) < 0.01);
     if (i > 0) {
       const previous = shots[i - 1]!;
       assert.ok(Math.abs(ball.start.vz) > Math.abs(previous.start.vz));
       assert.ok(ball.predicted.time < previous.predicted!.time);
     }
   }
-  assert.ok(shots[0]!.predicted!.time - shots[4]!.predicted!.time > 0.2);
+  assert.ok(shots[0]!.predicted!.time - shots[4]!.predicted!.time > 0.5);
+  for (const side of [1, -1] as const) {
+    const overhit = shot({ power: 1 }, side);
+    assert.equal(overhit.result, "Long");
+    assert.equal(overhit.predicted, null);
+    assert.equal(shot({ power: 1, tilt: 0.35 }, side).result, "bounce");
+  }
 });
 
 test("the bot attacks short balls and takes pace off stretched returns and smashes", t => {
@@ -327,7 +337,7 @@ test("bot serves vary within a level and slow down on the second attempt", t => 
     assert.ok(g.eta > 0 && g.eta < 2);
     return Math.hypot(g.ball.vx, g.ball.vy, g.ball.vz);
   }
-  for (const level of ["rookie", "club", "pro"] as const) {
+  for (const level of ["rookie", "club", "pro", "elite"] as const) {
     g.difficulty = level;
     roll = 0.9;
     const fast = serve(false);
@@ -339,7 +349,7 @@ test("bot serves vary within a level and slow down on the second attempt", t => 
 
 test("running speed varies by bot level while both human baselines stay equal", () => {
   const g = gameStateRef.current;
-  for (const [difficulty, cap] of [["rookie", 7.5], ["club", 9], ["pro", 10.5]] as const) {
+  for (const [difficulty, cap] of [["rookie", 7.5], ["club", 9], ["pro", 10.5], ["elite", 11.5]] as const) {
     for (const role of ["solo", "host"] as const) {
       g.role = role;
       g.difficulty = difficulty;
@@ -350,4 +360,106 @@ test("running speed varies by bot level while both human baselines stay equal", 
       assert.ok(Math.abs(g.opponentPaddle.vx - (role === "solo" ? cap : 9)) < 0.05);
     }
   }
+});
+
+test("grip uses the calibrated phone frame even through a yaw wrap", () => {
+  const neutralGrip = calibrateGrip(359, 85, -15);
+  assert.deepEqual(neutralGrip(1, 85, -15), { roll: 0, tilt: 0 });
+  const right = neutralGrip(359, 85, 17.5);
+  assert.ok(Math.abs(right.roll - 0.5) < 1e-6);
+  assert.equal(right.tilt, 0);
+  assert.ok(calibrateGrip(0, 60, 0)(0, 30, 0).tilt > 0.4);
+  for (const gamma of [249, 251]) {
+    const shot = strokeFromPeak({ ...motion, alpha: 250, gamma }, motion);
+    assert.equal(shot.across, 0);
+  }
+});
+
+test("an upward arm drive lifts the ball and a flat drive transfers more forward speed", () => {
+  const arm = (y: number, z: number) => {
+    const push = readMotion({ acceleration: { x: 0, y, z } } as DeviceMotionEvent, Math.PI / 2, 0, 0, 0)!;
+    return shot(strokeFromPeak(push, push));
+  };
+  const lofted = arm(15, 0), flat = arm(0, -15);
+  assert.equal(lofted.result, "bounce");
+  assert.ok(lofted.apex > flat.apex + 2);
+  assert.ok(Math.abs(lofted.start.vz) < Math.abs(flat.start.vz));
+  assert.ok(strokeFromPeak({ ...motion, beta: 370 }, motion).lift! > 0.5);
+  const flick = (alpha: number) => strokeFromPeak({ ...motion, alpha }, motion).power;
+  assert.ok(flick(430) > 0.8 && flick(550) > flick(430));
+});
+
+test("singles lines are in and a taped serve must land inside the service line for a let", () => {
+  for (const side of [-1, 1] as const) {
+    function land(x: number, depth: number, serving = false, tape = false) {
+      const ball = { ...gameStateRef.current.ball, x, y: radius + 0.001, z: side * depth,
+        vx: 0, vy: -1, vz: 0, spin: 0, slice: 0, tape };
+      return fly(ball, step, side, serving);
+    }
+    assert.equal(land(halfWidth, halfLength), "bounce");
+    assert.equal(land(-halfWidth - 0.05, 5), "Wide");
+    assert.equal(land(0, halfLength + 0.05), "Long");
+    assert.equal(land(0, serviceLine, true, true), "Let");
+    assert.equal(land(0, serviceLine + 0.05, true, true), "Long");
+    assert.equal(land(0, 7, false, true), "bounce");
+  }
+});
+
+test("a missed swing never earns contact speed, a return, or an impact pulse", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const reach of [true, false]) {
+    resetMatch();
+    let hits = 0;
+    g.onHit = () => hits++;
+    strike(g, 1, { ...neutral, power: 0.9 });
+    const speed = Math.round(3.6 * Math.hypot(g.ball.vx, g.ball.vy, g.ball.vz));
+    assert.equal(g.myKmh, speed);
+    while (g.eta > (reach ? 0.46 : 0.08)) advance(g, step);
+    strike(g, -1, neutral);
+    if (!reach) g.opponentPaddle.x = 6;
+    for (let i = 0; i < 160 && g.phase === "rally"; i++) advance(g, step);
+    assert.equal(g.call, "Missed");
+    assert.equal(g.localScore, 1);
+    assert.equal(g.shotKmh, speed);
+    assert.equal(hits, 1);
+    g.onHit = undefined;
+  }
+});
+
+test("a tiebreak continues at 7 to 6 until the lead reaches two", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  g.localScore = g.awayScore = 6;
+  for (let i = 0; i < 2; i++) {
+    g.phase = "rally";
+    g.lastHit = 1;
+    g.eta = -0.2;
+    advance(g, step);
+    assert.equal(g.phase, i ? "over" : "point");
+  }
+  assert.equal(g.localScore, 8);
+});
+
+test("Elite pressures the open corner and can wrong-foot a recovering player", t => {
+  const g = gameStateRef.current;
+  g.role = "solo";
+  resetMatch();
+  let choice = 0.5;
+  t.mock.method(Math, "random", () => choice);
+  g.eta = 1;
+  g.playerPaddle.x = 2;
+  g.difficulty = "pro";
+  planReturn(g);
+  const { botPower, botDelay } = g;
+  g.difficulty = "elite";
+  planReturn(g);
+  assert.ok(g.botAim < -3 && g.botPower > botPower && g.botDelay < botDelay);
+  choice = 0.1;
+  planReturn(g);
+  assert.ok(g.botAim > 3);
+  g.playerPaddle.z = 14;
+  planReturn(g);
+  assert.ok(g.botPower < 0.4);
 });

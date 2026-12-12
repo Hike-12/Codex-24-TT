@@ -88,7 +88,8 @@ function encode(packet: Int16Array, sequence: number) {
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
     p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
     p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
-    g.rally, g.eta * 1000, calls.indexOf(g.call) | (g.secondServe ? 8 : 0)]);
+    // Keep the low four bits for the line call and serve attempt.
+    g.rally, g.eta * 1000, calls.indexOf(g.call) | (g.secondServe ? 8 : 0) | (g.shotKmh << 4)]);
 }
 
 const from = new Float32Array(7), to = new Float32Array(7);
@@ -138,6 +139,8 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   g.ball.hot = !!(flags & 32);
   g.rally = packet[19]!;
   g.lastHit = g.rally % 2 ? g.server : g.server === 1 ? -1 : 1;
+  g.shotKmh = packet[21]! >>> 4;
+  if (!g.rally || (phase === "rally" && g.lastHit === 1)) g.myKmh = g.shotKmh;
   g.eta = packet[20]! / 1000;
   if (lastEffect !== undefined && lastEffect !== packet[15]) {
     impact(g, sound, packet[16]! / 1000, -packet[17]! / 1000, -packet[18]! / 1000);

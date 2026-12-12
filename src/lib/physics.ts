@@ -1,4 +1,4 @@
-import { clamp, halfLength, halfWidth, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
+import { clamp, halfLength, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
 import { botRunSpeed, botServe, planReturn } from "./aiBot";
 import { fly, hitBall, intercept, step } from "./flight";
 
@@ -16,15 +16,16 @@ export function impact(g: Game, sound: Sound, speed: number, x: number, z: numbe
 
 function point(g: Game, winner: Side, call: Call = "") {
   g.call = call;
-  const retry = !!call && g.rally === 1 && !g.landed && !g.secondServe;
-  g.secondServe = retry;
+  const retry = call === "Let" || (!!call && g.rally === 1 && !g.landed && !g.secondServe);
+  if (call !== "Let") g.secondServe = retry;
   g.winner = winner;
   if (!retry) {
     if (winner === 1) g.localScore++;
     else g.awayScore++;
     if ((g.localScore + g.awayScore) % 2) g.server = opposite(g.server);
   }
-  g.phase = Math.max(g.localScore, g.awayScore) >= 7 ? "over" : "point";
+  const won = Math.max(g.localScore, g.awayScore) >= 7 && Math.abs(g.localScore - g.awayScore) >= 2;
+  g.phase = won ? "over" : "point";
   g.delay = retry ? 0.55 : 0.8;
   g.pending = null;
   for (const p of [g.playerPaddle, g.opponentPaddle]) {
@@ -36,8 +37,9 @@ function point(g: Game, winner: Side, call: Call = "") {
 export function strike(g: Game, side: Side, shot: Stroke) {
   if (g.phase === "ready" && g.server === side) {
     launch(g, side, shot, 0);
-  } else if (g.phase === "rally" && g.lastHit !== side && !g.pending && g.eta <= 0.48) {
-    g.pending = { ...shot, timing: g.eta };
+  } else if (g.phase === "rally" && g.lastHit !== side && !g.pending) {
+    if (g.eta <= 0.48) g.pending = { ...shot, timing: g.eta };
+    else player(g, side).swing = 1;
   }
 }
 
@@ -51,15 +53,17 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     g.rally = 0;
     b.x = side * serviceSide(g) * 0.7;
     b.z = side * halfLength;
-    b.y = 2.72;
+    b.y = 2.85;
   }
   if (!serving && (bot || demo)) {
     const aim = bot ? g.botAim : Math.sin(g.rally * 2.27 + 0.8) * 2.4;
-    shot = { ...shot, roll: aim * side / halfWidth, tilt: (shot.power - 0.45) * 0.55 };
+    shot = { ...shot, roll: aim * side / 3.2, tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
   hitBall(b, side, shot, timing, serving);
-  const incoming = intercept(b, opposite(side));
+  g.shotKmh = Math.round(Math.hypot(b.vx, b.vy, b.vz) * 3.6);
+  if (side === 1) g.myKmh = g.shotKmh;
+  const incoming = intercept(b, opposite(side), serving);
   g.eta = incoming?.time ?? 5;
   g.call = "";
   g.landed = false;
@@ -94,6 +98,16 @@ function rally(g: Game) {
   const side = opposite(g.lastHit), b = g.ball;
   const p = player(g, side);
   const automatic = g.role === "demo" || (g.role === "solo" && side === -1);
+  // Test reach at the real contact frame. A fast return leaves less time
+  // to start the stroke and can pass the racket during a late swing.
+  if (g.landed && g.eta <= 0 && g.role !== "demo" && (g.pending || (automatic && !g.botMiss))) {
+    const reach = Math.hypot(b.x - p.x, b.z - p.z + side * 0.43);
+    const early = g.pending && g.pending.timing > (b.hot ? 0.41 : 0.48);
+    if (early || reach > 1.56 || b.y > 2.35) {
+      p.swing = 1;
+      return point(g, g.lastHit, "Missed");
+    }
+  }
   if (g.landed && g.eta <= 0 && automatic && (g.role === "demo" || !g.botMiss)) {
     const power = g.role === "demo" ? (g.rally % 6 === 0 ? 0.9 : 0.25) : g.botPower;
     return launch(g, side, { hand: p.hand, power, tilt: 0, roll: 0 }, 0);
@@ -101,9 +115,11 @@ function rally(g: Game) {
   if (g.landed && g.eta <= 0 && g.pending) return launch(g, side, g.pending, g.pending.timing);
   if (g.eta < -0.17) return point(g, g.lastHit);
   // Preserve a little timing forgiveness around the contact frame.
-  const dt = g.eta <= 0 ? step * 0.28 : step;
+  const dt = g.eta <= 0 ? step * 0.65 : step;
   g.eta -= step;
-  const event = fly(b, dt, side);
+  const clipped = b.tape;
+  const event = fly(b, dt, side, g.rally === 1 && !g.landed);
+  if (!clipped && b.tape) impact(g, "net", 1, b.x, 0);
   if (!event) return;
   if (g.landed) return point(g, g.lastHit);
   if (event === "Net") impact(g, "net", 1, b.x, 0);

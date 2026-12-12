@@ -71,11 +71,12 @@ export default function Racket() {
       drag.current = null;
       const x = event.clientX - start.x, y = start.y - event.clientY;
       const distance = Math.hypot(x, y);
-      swingRacket(distance < 10 ? tapShot : {
+        const upward = clamp(y / 180, -1, 1);
+        swingRacket(distance < 10 ? tapShot : {
         hand: x < 0 ? -1 : 1,
         power: clamp(distance / Math.max(90, (performance.now() - start.time) * 1.3), 0.15, 1),
-        roll: clamp(x / 200, -1, 1), tilt: clamp(y / 220, -1, 1),
-        across: x / distance * 0.42, lift: y / distance * 0.45,
+          roll: clamp(x / 200, -1, 1), tilt: 0,
+          across: x / distance * 0.42, lift: upward,
       });
     }}>
       <section className="card prompt">
@@ -83,7 +84,7 @@ export default function Racket() {
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
           <p role="status">{mode === "gyro" ? "Swing or flick to hit. Swing left or right to aim, or roll your wrist." :
-            touch ? "Motion unavailable. Swipe left or right to aim, up for topspin or down for a lob." :
+            touch ? "Swipe left or right to aim, up for a lob or down for a low shot." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"
             onClick={event => { if (!event.detail) swingRacket(tapShot); }}>
