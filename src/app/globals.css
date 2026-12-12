@@ -40,20 +40,27 @@ main, .playfield, .overlay { position: fixed; inset: 0 }
 .tools, .recenter, .match-tools { position: absolute; top: var(--safe-top); right: clamp(20px, 3vw, 56px) }
 .match-tools { right: auto; left: clamp(16px, 3vw, 56px) }
 .tools, .match-tools { display: flex; gap: 10px }
-.view-select {
-  position: relative; display: flex; align-items: center; gap: 8px; margin: 0;
-  height: 44px; background: white; border: var(--border); border-radius: 6px;
-  box-shadow: 0 3px 12px #0f172a12; padding: 0 12px; letter-spacing: normal;
-  text-transform: none; color: var(--ink); font-weight: 600;
+.view-select { position: relative; font-size: 14px }
+.tools:has(.view-trigger[aria-expanded="true"]),
+.match-tools:has(.view-trigger[aria-expanded="true"]) { z-index: 1 }
+.view-trigger {
+  gap: 8px; padding: 0 12px; background: white; border: var(--border);
+  box-shadow: 0 3px 12px #0f172a12;
 }
-.view-select svg:last-of-type { width: 15px }
-.view-select select { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; opacity: 0; font: inherit }
-.view-select:focus-within { outline: 2px solid var(--accent); outline-offset: 3px }
-.view-select:hover { background: #eff5ff }
+.view-chevron { width: 15px }
+.view-trigger[aria-expanded="true"] .view-chevron { transform: rotate(180deg) }
+.view-options {
+  position: absolute; top: calc(100% + 8px); right: 0;
+  min-width: max(100%, 168px); padding: 4px;
+}
+.match-tools .view-options { left: 0; right: auto }
+.view-options button { width: 100%; justify-content: space-between; padding: 0 10px; white-space: nowrap }
+.view-options button[aria-pressed="true"] { color: var(--accent); background: #eff5ff }
+.view-options button svg { width: 16px; height: 16px }
 @media (max-width: 820px) {
   .match-tools { flex-direction: column; gap: 8px }
-  .match-tools .view-select { width: 44px; justify-content: center }
-  .match-tools .view-select span, .match-tools .view-select svg:last-of-type { display: none }
+  .match-tools .view-trigger { width: 44px; padding: 0; justify-content: center }
+  .match-tools .view-trigger span, .match-tools .view-chevron { display: none }
 }
 .icon, .recenter { padding: 0; width: 44px; border: var(--border); background: #fff; box-shadow: 0 3px 12px #0f172a12 }
 .lobby {

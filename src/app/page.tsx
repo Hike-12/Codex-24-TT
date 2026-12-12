@@ -4,8 +4,9 @@ import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Camera, ChevronDown, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
+  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
+import { CameraSelect } from "@/components/CameraSelect";
 import { Lobby, type LobbyState } from "@/components/Lobby";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { clamp, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
@@ -163,7 +164,7 @@ export default function Game() {
   useEffect(() => {
     if (screen !== "match") return;
     function key(event: KeyboardEvent) {
-      if (event.repeat || event.target instanceof HTMLSelectElement) return;
+      if (event.repeat) return;
       if (event.code === "Escape" || event.code === "KeyP") {
         command(g.phase === "paused" ? "resume" : "pause");
       }
@@ -177,17 +178,10 @@ export default function Game() {
     return () => window.removeEventListener("keydown", key);
   }, [screen, g, online, racket, remoteReady]);
 
-  const camera = <label className="view-select" title={view}>
-    <Camera aria-hidden="true" /><span>{view}</span><ChevronDown aria-hidden="true" />
-    <select aria-label="Camera angle" value={view} onChange={event => {
-      const next = event.target.value as View;
-      setView(next);
-      try { localStorage.setItem("spin-view", next); } catch { /* Keep the view for this match. */ }
-      event.target.blur();
-    }}>
-      {views.map(name => <option key={name}>{name}</option>)}
-    </select>
-  </label>;
+  const camera = <CameraSelect view={view} onChange={next => {
+    setView(next);
+    try { localStorage.setItem("spin-view", next); } catch { /* Keep the view for this match. */ }
+  }} />;
   const opponent = online ? "Opponent" : difficulty + " bot";
   const exit = () => back(online || lobby !== "ai" ? "online" : "ai");
   const ready = !online || remoteReady;
