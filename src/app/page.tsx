@@ -46,6 +46,7 @@ export default function Game() {
   const menu = screen === "menu";
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
+  const clockTick = useRef<(() => void) | null>(null);
   const rtt = useRef<number | null>(null);
   const [{ kmh, shot }, setShotHud] = useState({ kmh: 0, shot: "" });
   const syncPhase = useCallback(() => {
@@ -217,7 +218,7 @@ export default function Game() {
           const tilt = clamp((1 - 2 * event.clientY / window.innerHeight) * gain, -1, 1);
           playStroke({ hand: roll < 0 ? -1 : 1, power: 0.68, roll, tilt });
         }}>
-        <Arena view={view} onPhase={syncPhase} demo={menu || screen === "pair"} />
+        <Arena view={view} onPhase={syncPhase} clockTick={clockTick} demo={menu || screen === "pair"} />
       </div>
       {menu ? <>
         <div className="tools">
@@ -253,7 +254,8 @@ export default function Game() {
             <button className="icon" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>
             {camera}
           </div>}
-        {(phase === "countdown" || phase === "rally") && <MatchClock localMotion={gyro.mode === "gyro"} />}
+        {(phase === "countdown" || phase === "rally") &&
+          <MatchClock clockTick={clockTick} phase={phase} localMotion={gyro.mode === "gyro"} />}
         {kmh > 0 && phase !== "over" && phase !== "paused" &&
           <output className="shot-meter" aria-label="Your last shot speed">
             <Gauge aria-hidden="true" /><b>{kmh}</b> km/h

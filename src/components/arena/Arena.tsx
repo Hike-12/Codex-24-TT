@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type RefObject } from "react";
 import { NoToneMapping } from "three";
 import { gameStateRef, type View } from "@/lib/gameRef";
 import { advance } from "@/lib/physics";
@@ -9,9 +9,9 @@ import { BallAndEffects } from "./BallAndEffects";
 import { PlayerAvatar } from "./OpponentAvatar";
 import TableArena from "./TableArena";
 
-type Props = { onPhase: () => void; demo: boolean; view: View };
+type Props = { onPhase: () => void; clockTick: RefObject<(() => void) | null>; demo: boolean; view: View };
 
-function Simulation({ onPhase }: Pick<Props, "onPhase">) {
+function Simulation({ onPhase, clockTick }: Pick<Props, "onPhase" | "clockTick">) {
   const render = useThree(state => state.advance);
   useEffect(() => {
     const start = performance.now();
@@ -44,6 +44,7 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     }
     advance(g, dt);
     if (g.role === "guest") interpolateGuest(performance.now());
+    clockTick.current?.();
     if (effect.current !== g.effect.id) {
       effect.current = g.effect.id;
       if (g.role !== "demo") playImpact(g.effect.sound, g.effect.speed, g.shotKmh);
@@ -60,11 +61,11 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   return null;
 }
 
-export default memo(function Arena({ onPhase, demo, view }: Props) {
+export default memo(function Arena({ onPhase, clockTick, demo, view }: Props) {
   return (
     <Canvas shadows="basic" frameloop="never" dpr={[1, 2]} gl={{ antialias: false, powerPreference: "high-performance", toneMapping: NoToneMapping }}
       camera={{ near: 0.05, far: 110 }} fallback={<p>This arena needs WebGL 2. Enable hardware acceleration to play.</p>}>
-      <Simulation onPhase={onPhase} />
+      <Simulation onPhase={onPhase} clockTick={clockTick} />
       <TableArena demo={demo} view={view} />
       <PlayerAvatar side={1} firstPerson={!demo && view === "First person"} />
       <PlayerAvatar side={-1} />
