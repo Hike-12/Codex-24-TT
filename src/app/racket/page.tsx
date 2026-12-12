@@ -59,15 +59,19 @@ export default function Racket() {
   }
 
   return (
-    <main className="overlay">
+    <main className="overlay" onPointerDown={event => {
+      if (status !== "connected" || !event.isPrimary || event.button !== 0) return;
+      if ((event.target as Element).closest("button:not(.swing)")) return;
+      if (mode === "gyro" || (touch && !(event.target as Element).closest(".touch-pad"))) swingRacket();
+    }}>
       <section className="card prompt">
         <Smartphone className="reticle" />
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
-          <p role="status">{mode === "gyro" ? "Watch the laptop. Tilt to aim, pull back and swing forward to hit." :
-            touch ? "Motion unavailable. Drag to aim and tap just before contact to hit." :
+          <p role="status">{mode === "gyro" ? "Tilt the top of your phone left or right to aim. Swing forward or tap anywhere to hit." :
+            touch ? "Motion unavailable. Drag to aim and tap anywhere to hit." :
             "Hold your phone still in a comfortable position."}</p>
-          {(touch || mode === "gyro") && <button className={touch ? "secondary touch-pad" : "secondary"}
+          {(touch || mode === "gyro") && <button className={touch ? "secondary swing touch-pad" : "secondary swing"}
             onPointerDown={event => {
               drag.current = { x: event.clientX, y: event.clientY, moved: false };
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -84,7 +88,7 @@ export default function Racket() {
               paddle.height = paddle.tilt * 0.11;
             }}
             onClick={event => {
-              if (!event.detail || !drag.current.moved) swingRacket();
+              if (!event.detail || (touch && !drag.current.moved)) swingRacket();
             }}>Tap to serve or smash</button>}
           <button className="primary" disabled={mode === "calibrating"} onClick={calibrate}>
             <Crosshair />{mode === "gyro" ? "Recenter" : mode === "calibrating" ? "Hold still" : "Calibrate"}

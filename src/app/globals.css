@@ -106,6 +106,7 @@ nav button[aria-pressed="true"]::after {
 .racket-code { font: 700 64px/1 var(--mono); color: var(--accent) }
 .pair-qr { width: 196px; height: 196px; margin: auto; border-radius: 6px }
 .secondary.touch-pad { min-height: min(32dvh, 240px); touch-action: none }
+.overlay:has(.swing) { touch-action: manipulation }
 .racket-form input { text-align: center; letter-spacing: .2em; border: var(--border); background: #17171a }
 fieldset { border: 0; min-width: 0 }
 legend, label { display: block; margin-bottom: 12px }
