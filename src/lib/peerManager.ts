@@ -1,7 +1,6 @@
 import type { DataConnection, Peer } from "peerjs";
-import { armSmash, clamp, gameStateRef, resetMatch, type Paddle, type Phase, type Side, type Sound } from "./gameRef";
-import { impact, serve, setSwing } from "./physics";
-import { applyMarker, resetMarker } from "./phoneMarker";
+import { clamp, gameStateRef, resetMatch, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
+import { impact, strike } from "./physics";
 
 const interval = 1000 / 45;
 const phases: Phase[] = ["ready", "rally", "point", "over", "paused"];
@@ -25,7 +24,7 @@ type Session = {
 
 const sessions: Record<Mode, Session> = { match: { ready: false }, racket: { ready: false } };
 
-function send(mode: Mode, message: string | number) {
+function send(mode: Mode, message: string | number | Stroke) {
   const { control } = sessions[mode];
   if (control?.open) control.send(message);
 }
@@ -34,13 +33,24 @@ export function markReady(mode: Mode = "match") {
   send(mode, "ready");
 }
 
-export function swingRacket(reverse = false) {
-  send("racket", reverse ? "reverse" : "swing");
+export const tapShot: Stroke = { hand: 1, power: 0.9, roll: 0, tilt: 0 };
+
+export function swingRacket(shot: Stroke) {
+  send("racket", shot);
 }
 
-export type MarkerCommand = "show" | "hide" | "lock";
-export function markerCommand(action: MarkerCommand | "center") {
-  send("racket", action);
+export function playStroke(shot: Stroke = tapShot) {
+  const g = gameStateRef.current;
+  if (g.role === "demo" || (g.role !== "solo" && !sessions.match.ready)) return;
+  if (g.role === "guest") send("match", shot);
+  else strike(g, 1, shot);
+}
+
+function readStroke(action: unknown): Stroke | null {
+  if (!action || typeof action !== "object") return null;
+  const { hand, power, roll, tilt } = action as Stroke;
+  if ((hand !== 1 && hand !== -1) || ![power, roll, tilt].every(Number.isFinite)) return null;
+  return { hand, power: clamp(power, 0, 1), roll: clamp(roll, -1, 1), tilt: clamp(tilt, -1, 1) };
 }
 
 // Send contact immediately on the reliable channel, independently of snapshots.
@@ -51,11 +61,11 @@ function notifyHit(side: Side, speed: number) {
 
 export function command(action: Command) {
   const g = gameStateRef.current;
+  if (action === "serve") return playStroke({ ...tapShot, power: 0.5 });
   if (g.role === "guest") {
     send("match", action);
     return;
   }
-  if (action === "serve" && (g.role === "solo" || sessions.match.ready)) serve(g);
   if (action === "restart") resetMatch();
   if (action === "pause" && g.phase !== "paused" && g.phase !== "over") {
     g.resume = g.phase;
@@ -64,107 +74,73 @@ export function command(action: Command) {
   if (action === "resume" && g.phase === "paused") g.phase = g.resume;
 }
 
-// Every snapshot starts with the same self-contained paddle input in millimetres.
-// Sequence, X, tilt, smash timer, Y, Z, velocity, phone flag, turn and lean.
-const inputWords = 10;
-const snapshotWords = inputWords + 14;
-
+// The host owns both runners. Gestures go immediately over the reliable
+// connection. Only visual state is expendable on the 45 Hz channel.
+const snapshotWords = 21;
 function encode(packet: Int16Array, sequence: number) {
-  const g = gameStateRef.current;
-  const { playerPaddle: p, ball: b, effect: e } = g;
-  packet[0] = sequence;
-  packet[1] = Math.round(p.target * 1000);
-  packet[2] = Math.round(p.tilt * 1000);
-  packet[3] = Math.round(p.smash * 1000);
-  packet[4] = Math.round(p.height * 1000);
-  packet[5] = Math.round(p.depth * 1000);
-  packet[6] = Math.round(p.swingSpeed * 1000);
-  packet[7] = Number(p.phone);
-  packet[8] = Math.round(p.turn * 1000);
-  packet[9] = Math.round(p.lean * 1000);
-  if (packet.length === inputWords) return;
-  packet[10] = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
+  const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e, ...g } = gameStateRef.current;
+  const flags = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
     (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6);
-  packet[11] = g.awayScore;
-  packet[12] = g.localScore;
-  packet[13] = Math.round(b.x * 1000);
-  packet[14] = Math.round(b.y * 1000);
-  packet[15] = Math.round(b.z * 1000);
-  packet[16] = Math.round(p.x * 1000);
-  packet[17] = Math.round(p.swing * 1000);
-  packet[18] = Math.round(g.opponentPaddle.swing * 1000);
-  packet[19] = e.id;
-  packet[20] = Math.round(e.speed * 1000);
-  packet[21] = Math.round(e.x * 1000);
-  packet[22] = Math.round(e.z * 1000);
-  packet[23] = g.rally;
+  packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
+    p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
+    p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
+    g.rally, g.eta * 1000]);
 }
 
-function applyInput(p: Paddle, packet: Int16Array, local: boolean) {
-  p.target = clamp((local ? 1 : -1) * packet[1]! / 1000, -0.83, 0.83);
-  p.tilt = clamp(packet[2]! / 1000, -1, 1);
-  // Depth is relative to each player's baseline. movePaddle mirrors it.
-  p.height = clamp(packet[4]! / 1000, -0.11, 0.24);
-  p.depth = clamp(packet[5]! / 1000, -0.23, 0.16);
-  p.swingSpeed = clamp(packet[6]! / 1000, -3, 3);
-  p.phone = local || packet[7] === 1;
-  p.turn = clamp(packet[8]! / 1000, -1, 1);
-  p.lean = clamp(packet[9]! / 1000, -1, 1);
-  if (!local) p.smash = clamp(packet[3]! / 1000, 0, 0.32);
-}
-
-const from = { x: 0, y: 0, z: 0, paddle: 0 };
-const to = { ...from };
+const from = new Float32Array(7), to = new Float32Array(7);
 let sampleTime = 0;
 
 export function interpolateGuest(now: number) {
   if (!sampleTime) return;
   const g = gameStateRef.current;
   const t = clamp((now - sampleTime) / interval, 0, 1);
-  g.ball.x = from.x + (to.x - from.x) * t;
-  g.ball.y = from.y + (to.y - from.y) * t;
-  g.ball.z = from.z + (to.z - from.z) * t;
-  g.opponentPaddle.x = from.paddle + (to.paddle - from.paddle) * t;
+  const at = (i: number) => from[i]! + (to[i]! - from[i]!) * t;
+  g.ball.x = at(0);
+  g.ball.y = at(1);
+  g.ball.z = at(2);
+  g.opponentPaddle.x = at(3);
+  g.opponentPaddle.z = at(4);
+  g.playerPaddle.x = at(5);
+  g.playerPaddle.z = at(6);
 }
 
 function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   const g = gameStateRef.current;
-  const flags = packet[10]!;
+  const flags = packet[1]!;
   const phase = phases[flags & 7], sound = sounds[flags >> 6];
-  if (!phase || !sound || packet[11]! < 0 || packet[12]! < 0) return lastEffect;
+  if (!phase || !sound || packet[2]! < 0 || packet[3]! < 0) return lastEffect;
   const now = performance.now();
   interpolateGuest(now);
   const snap = !sampleTime || g.phase !== phase;
+  const p = g.playerPaddle, q = g.opponentPaddle;
+  from.set([g.ball.x, g.ball.y, g.ball.z, q.x, q.z, p.x, p.z]);
+  for (let i = 0; i < to.length; i++) to[i] = packet[4 + i]! / (i === 1 ? 1000 : -1000);
+  if (snap) from.set(to);
+  const dt = Math.max(12, now - sampleTime) / 1000;
   sampleTime = now;
-  to.x = -packet[13]! / 1000;
-  to.y = packet[14]! / 1000;
-  to.z = -packet[15]! / 1000;
-  to.paddle = -packet[16]! / 1000;
-  from.x = snap ? to.x : g.ball.x;
-  from.y = snap ? to.y : g.ball.y;
-  from.z = snap ? to.z : g.ball.z;
-  from.paddle = snap ? to.paddle : g.opponentPaddle.x;
+  p.vx = (to[5]! - from[5]!) / dt;
+  q.vx = (to[3]! - from[3]!) / dt;
+  q.hand = packet[11] === 1 ? 1 : -1;
+  p.hand = packet[12] === 1 ? 1 : -1;
+  q.swing = packet[13]! / 1000;
+  p.swing = packet[14]! / 1000;
   g.phase = phase;
-  g.localScore = packet[11]!;
-  g.awayScore = packet[12]!;
+  g.localScore = packet[2]!;
+  g.awayScore = packet[3]!;
   g.server = flags & 8 ? -1 : 1;
   g.winner = flags & 16 ? -1 : 1;
   g.ball.hot = !!(flags & 32);
-  setSwing(g.opponentPaddle, -1, packet[17]! / 1000);
-  // Local input runs through the same fixed-step paddle model without waiting
-  // for a round trip. Only the host confirms contact and awards points.
-  setSwing(g.playerPaddle, 1, packet[18]! / 1000);
-  g.rally = packet[23]!;
-  if (lastEffect !== undefined && lastEffect !== packet[19]) {
-    impact(g, sound, packet[20]! / 1000, -packet[21]! / 1000, -packet[22]! / 1000);
+  g.rally = packet[19]!;
+  g.eta = packet[20]! / 1000;
+  if (lastEffect !== undefined && lastEffect !== packet[15]) {
+    impact(g, sound, packet[16]! / 1000, -packet[17]! / 1000, -packet[18]! / 1000);
   }
-  return packet[19];
+  return packet[15];
 }
 
 function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms: number) => void, racket: boolean, joining: boolean) {
-  const g = gameStateRef.current;
   const host = !racket && !joining;
-  const outgoing = new Int16Array(host ? snapshotWords : inputWords);
+  const outgoing = new Int16Array(snapshotWords);
   let sequence = 0;
   let received: number | undefined;
   let lastEffect: number | undefined;
@@ -177,7 +153,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     if (!(data instanceof ArrayBuffer)) return;
     if (data.byteLength === 2) {
       const message = new Uint8Array(data);
-      if (racket && joining) lastPacket = performance.now();
+      lastPacket = performance.now();
       if (message[0] === 1 && state.readyState === "open") {
         message[0] = 2;
         state.send(message);
@@ -186,7 +162,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
       }
       return;
     }
-    if (data.byteLength !== (host || racket ? inputWords : snapshotWords) * 2) return;
+    if (host || racket || data.byteLength !== snapshotWords * 2) return;
     const packet = new Int16Array(data);
     const seq = packet[0]!;
     if (received !== undefined) {
@@ -195,21 +171,13 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     }
     received = seq;
     lastPacket = performance.now();
-    if (racket) {
-      if (!joining && g.role !== "demo") {
-        applyInput(g.playerPaddle, packet, true);
-        applyMarker(g.playerPaddle, lastPacket);
-      }
-      return;
-    }
-    applyInput(g.opponentPaddle, packet, false);
-    if (!host) lastEffect = applySnapshot(packet, lastEffect);
+    lastEffect = applySnapshot(packet, lastEffect);
   };
   function tick() {
     const now = performance.now();
     if (now - lastPacket > 12000) return disconnected();
     if (state.readyState === "open" && state.bufferedAmount < 512) {
-      if (!racket || joining) {
+      if (host) {
         encode(outgoing, sequence++);
         state.send(outgoing);
       }
@@ -241,9 +209,7 @@ export function leaveRoom(mode: Mode = "match") {
   session.peer?.destroy();
   const g = gameStateRef.current;
   if (mode === "racket") {
-    resetMarker();
     g.racket = false;
-    Object.assign(g.playerPaddle, { phone: false, turn: 0, lean: 0, height: 0, depth: 0, swingSpeed: 0, tilt: 0 });
   } else {
     sampleTime = 0;
     g.role = "solo";
@@ -255,7 +221,6 @@ export async function openRoom(
   room: string | null, status: Status,
   ping: (ms: number) => void, ready: () => void,
   mode: Mode = "match",
-  onMarker?: (action: MarkerCommand) => void,
 ) {
   leaveRoom(mode);
   const session = sessions[mode];
@@ -311,29 +276,23 @@ export async function openRoom(
         if (!current()) return;
         if (action === "leave") return disconnected();
         const g = gameStateRef.current;
-        if (typeof action === "number" && room && action > 0 && action <= 8) {
-          if (racket) navigator.vibrate?.(Math.round(35 + (action - 3.55) * 3));
+        if (room && (action === 1 || action === 2)) {
+          if (racket) navigator.vibrate?.(action === 2 ? 65 : 40);
           else send("racket", action);
           return;
         }
-        if (racket && room) {
-          if (action === "show" || action === "hide" || action === "lock") onMarker?.(action);
-          return;
-        }
+        if (racket && room) return;
         if (action === "ready" && !session.ready) {
           session.ready = true;
           if (session.stopStream) ready();
         }
-        if (racket) {
-          if (action === "center") resetMarker();
-          if ((action === "swing" || action === "reverse") && session.ready && session.stopStream && g.role !== "demo") {
-            if (action === "swing" && g.phase === "ready" && g.server === 1) command("serve");
-            else if (g.phase === "rally") armSmash();
-          }
-          return;
-        }
         if (room) return;
-        if (action === "serve" && g.server === -1) command("serve");
+        const shot = readStroke(action);
+        if (shot && session.ready && session.stopStream) {
+          if (racket) playStroke(shot);
+          else strike(g, -1, shot);
+        }
+        if (racket) return;
         if (action === "restart" && g.phase === "over") command("restart");
         if (action === "pause" || action === "resume") command(action);
       });

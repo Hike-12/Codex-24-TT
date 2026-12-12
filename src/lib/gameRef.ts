@@ -3,31 +3,17 @@ export type Difficulty = "rookie" | "club" | "pro";
 export type Phase = "ready" | "rally" | "point" | "over" | "paused";
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
+export type Stroke = { hand: Side; power: number; roll: number; tilt: number };
 
-export const halfWidth = 0.7625;
-export const halfLength = 1.37;
-export const tableSurface = 0;
-export const radius = 0.028;
-export const paddleZ = 1.32;
-export const paddleScale = 1.07;
-export const gripAngle = 1.1;
+export const halfWidth = 4.115;
+export const halfLength = 11.885;
+export const radius = 0.034;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-function paddle(side: Side) {
-  return {
-    x: side * 0.28, y: 0.21, z: side * paddleZ,
-    target: side * 0.28, vx: 0, pitch: 0, yaw: 0, roll: -side * gripAngle,
-    tilt: 0, turn: 0, lean: 0, smash: 0, swing: 0,
-    height: 0, depth: 0, swingSpeed: 0, phone: false,
-  };
+function player(side: Side) {
+  return { x: 0, z: side * 12, target: 0, depth: 12, vx: 0, swing: 0, hand: 1 as Side };
 }
-
-export type Paddle = ReturnType<typeof paddle>;
-
-export function racketPitch(p: Paddle, side: Side) {
-  if (p.phone) return p.pitch;
-  return side === 1 ? p.pitch - p.swing * 0.4 : -p.pitch + p.swing * 0.48;
-}
+export type Player = ReturnType<typeof player>;
 
 function match() {
   return {
@@ -36,11 +22,12 @@ function match() {
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
-    serveBounce: false, netCord: false, landed: false, rally: 0,
-    ball: { x: -0.16, y: 0.22, z: 0.82, vx: 0, vy: 0, vz: 0, spin: 0, curve: 0, hot: false },
-    playerPaddle: paddle(1), opponentPaddle: paddle(-1),
-    rings: Array.from({ length: 5 }, () => ({ x: 0, z: 0, age: 1 })),
-    ringIndex: 0, botDelay: 0, botAim: 0, botError: 0, botSmash: false,
+    landed: false, rally: 0, eta: 0, gravity: 16,
+    pending: null as (Stroke & { timing: number }) | null,
+    ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false },
+    playerPaddle: player(1), opponentPaddle: player(-1),
+    rings: Array.from({ length: 2 }, () => ({ x: 0, z: 0, age: 1 })),
+    ringIndex: 0, botMiss: false, botDelay: 0, botAim: 0, botPower: 0,
     effect: { id: 0, sound: "bounce" as Sound, speed: 0, x: 0, z: 0 },
   };
 }
@@ -53,8 +40,4 @@ export function resetMatch() {
   const { role, difficulty, effect, racket, onHit } = g;
   Object.assign(g, match(), { role, difficulty, effect, racket, onHit });
   if (role === "guest") g.server = -1;
-}
-
-export function armSmash() {
-  gameStateRef.current.playerPaddle.smash = 0.32;
 }

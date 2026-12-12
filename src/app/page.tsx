@@ -4,14 +4,13 @@ import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
+  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
 import { Lobby, type LobbyState } from "@/components/Lobby";
-import { RacketCamera } from "@/components/RacketCamera";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
-import { armSmash, clamp, gameStateRef, resetMatch, type Difficulty, type Phase } from "@/lib/gameRef";
+import { clamp, gameStateRef, resetMatch, type Difficulty, type Phase } from "@/lib/gameRef";
 import { setSound, unlockAudio } from "@/lib/audio";
-import { command, leaveRoom, markReady, openRoom } from "@/lib/peerManager";
+import { command, leaveRoom, markReady, openRoom, playStroke } from "@/lib/peerManager";
 
 const Arena = dynamic(() => import("@/components/arena/Arena"), { ssr: false });
 type Screen = "menu" | "calibrate" | "match" | "recenter" | "pair";
@@ -159,20 +158,12 @@ export default function Game() {
       if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         if (g.phase === "ready" && g.server === 1 && (!online || remoteReady)) command("serve");
-        else if (g.phase === "rally" && !racket) armSmash();
+        else if (g.phase === "rally" && !racket) playStroke();
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [screen, g, online, racket, remoteReady]);
-
-  function aim(event: React.PointerEvent) {
-    if (racket || gyro.active.current || g.phase === "paused" || screen !== "match") return;
-    const { width, height } = event.currentTarget.getBoundingClientRect();
-    const reach = Math.min(width * 0.47, height * 0.55);
-    g.playerPaddle.target = clamp((event.clientX - width / 2) / reach * 0.8, -0.83, 0.83);
-    g.playerPaddle.tilt = clamp((0.61 - event.clientY / height) * 3, -1, 1);
-  }
 
   const opponent = online ? "Opponent" : difficulty + " bot";
   const exit = () => back(online || lobby !== "ai" ? "online" : "ai");
@@ -181,14 +172,14 @@ export default function Game() {
   const controllerUrl = phoneCode ? location.origin + controllerPath + "?code=" + phoneCode : "";
   return (
     <main data-screen={screen} data-phase={menu ? "demo" : phase}>
-      <div className="playfield" aria-label="Table tennis arena" onPointerMove={aim}
+      <div className="playfield" aria-label="Tennis court"
         onPointerDown={event => {
-          if (screen !== "match" || racket) return;
+          if (screen !== "match" || racket || !event.isPrimary || event.button !== 0 || !ready) return;
           unlockAudio();
-          if (event.pointerType !== "mouse") event.currentTarget.setPointerCapture(event.pointerId);
-          if (g.phase === "rally") armSmash();
+          const roll = clamp(event.clientX / window.innerWidth * 2 - 1, -1, 1);
+          playStroke({ hand: roll < 0 ? -1 : 1, power: 0.68, roll, tilt: 1 - 2 * event.clientY / window.innerHeight });
         }}>
-        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} racket={racket} />
+        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} />
       </div>
       {menu ? <>
         <div className="tools">
@@ -219,7 +210,9 @@ export default function Game() {
             : racket ? <><Smartphone />Phone ready / {difficulty}</>
               : <>VS AI / {difficulty}</>}</div>
         </div>
-        {racket && phase !== "over" && <RacketCamera />}
+        {phase !== "over" && phase !== "paused" &&
+          <button className="icon pause" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>}
+        {phase === "point" && <p className="point">{g.winner === 1 ? "Your point" : "Opponent scores"}</p>}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
         {phase === "ready" && <div className="serve-area">
@@ -269,20 +262,19 @@ export default function Game() {
       </div> : <div className="overlay">
         <section className="card prompt">
           <Crosshair className="reticle" strokeWidth={1.15} />
-          <h2>{screen === "calibrate" ? "Set your neutral position" : "Recenter your paddle"}</h2>
+          <h2>{screen === "calibrate" ? "Set your neutral position" : "Recenter your racket"}</h2>
           <p role="status">{gyro.mode === "unavailable" ? "Motion unavailable. Allow sensor access or use the pointer controls." :
-            "Hold your phone at a comfortable angle, then tap the button below."}</p>
-          <button className="primary" disabled={gyro.mode === "calibrating"} onClick={() => {
+            "Your player runs to the ball. Swing, click or press Space as it approaches. First to 7 wins."}</p>
+          <button className="secondary" disabled={gyro.mode === "calibrating"} onClick={() => {
             unlockAudio();
             calibrating.current = true;
             void gyro.calibrate();
           }}>{gyro.mode === "calibrating" ? "Hold still" : screen === "calibrate" ? "Calibrate" : "Recenter"}</button>
           {online && screen === "calibrate" &&
             <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
-          <button className="secondary" onClick={() => {
+          <button className="primary" onClick={() => {
             unlockAudio();
             disableGyro();
-            g.playerPaddle.target = 0;
             finishSetup();
           }}><MousePointer2 />Use mouse or touch</button>
           <button className="text-button" onClick={exit}><ArrowLeft />Main menu</button>
