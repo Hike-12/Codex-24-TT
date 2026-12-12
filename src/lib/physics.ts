@@ -1,5 +1,5 @@
 import { clamp, halfLength, halfWidth, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
-import { planReturn } from "./aiBot";
+import { botRunSpeed, botServe, planReturn } from "./aiBot";
 import { fly, hitBall, intercept, step } from "./flight";
 
 const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
@@ -81,10 +81,10 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   if (!demo) g.onHit?.(side, b.hot ? 2 : 1);
 }
 
-function footwork(p: Player, side: Side, dt: number, wait: boolean) {
+function footwork(p: Player, side: Side, dt: number, wait: boolean, maxSpeed = 9) {
   p.swing = Math.max(0, p.swing - dt * 2.8);
   const dx = p.target - p.x;
-  const speed = wait ? 0 : clamp(dx * 9, -9, 9);
+  const speed = wait ? 0 : clamp(dx * 9, -maxSpeed, maxSpeed);
   p.vx += (speed - p.vx) * (1 - Math.exp(-20 * dt));
   p.x += p.vx * dt;
   if (!wait) p.z += (side * p.depth - p.z) * (1 - Math.exp(-7 * dt));
@@ -122,13 +122,16 @@ export function advance(g: Game, delta: number) {
     if (g.role === "guest") continue;
     g.botDelay -= step;
     footwork(g.playerPaddle, 1, step, false);
-    footwork(g.opponentPaddle, -1, step, g.role === "solo" && g.botDelay > 0);
+    const solo = g.role === "solo";
+    footwork(g.opponentPaddle, -1, step, solo && g.botDelay > 0, solo ? botRunSpeed(g.difficulty) : 9);
     if (g.phase === "ready") {
       g.ball.x = g.server * serviceSide(g) * 0.7;
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;
       g.ball.z = g.server * halfLength;
-      if (g.role === "demo" || (g.role === "solo" && g.server === -1 && (g.delay -= step) <= 0)) {
+      if (g.role === "demo") {
         strike(g, g.server, { hand: 1, power: 0.45, roll: 0, tilt: 0 });
+      } else if (solo && g.server === -1 && (g.delay -= step) <= 0) {
+        strike(g, g.server, botServe(g));
       }
     } else if (g.phase === "rally") rally(g);
     else if (g.phase === "point" && (g.delay -= step) <= 0) {

@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, step } from "../src/lib/flight";
 import { gameStateRef, resetMatch, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, strike } from "../src/lib/physics";
@@ -292,4 +293,61 @@ test("a faster swing delivers a faster playable ball after carry limiting", () =
     }
   }
   assert.ok(shots[0]!.predicted!.time - shots[4]!.predicted!.time > 0.2);
+});
+
+test("the bot attacks short balls and takes pace off stretched returns and smashes", t => {
+  t.mock.method(Math, "random", () => 0.5);
+  const g = gameStateRef.current;
+  g.role = "solo";
+  g.difficulty = "club";
+  resetMatch();
+  g.eta = 1;
+  function response(depth: number, target: number, hot = false) {
+    Object.assign(g.opponentPaddle, { depth, target });
+    g.ball.hot = hot;
+    planReturn(g);
+    return g.botPower;
+  }
+  const baseline = response(12, 0);
+  assert.ok(response(8, 0) > baseline);
+  assert.ok(response(12, 6) < baseline);
+  assert.ok(response(12, 0, true) < baseline);
+});
+
+test("bot serves vary within a level and slow down on the second attempt", t => {
+  let roll = 0.9;
+  t.mock.method(Math, "random", () => roll);
+  const g = gameStateRef.current;
+  g.role = "solo";
+  function serve(second: boolean) {
+    resetMatch();
+    g.server = -1;
+    g.secondServe = second;
+    advance(g, step);
+    assert.ok(g.eta > 0 && g.eta < 2);
+    return Math.hypot(g.ball.vx, g.ball.vy, g.ball.vz);
+  }
+  for (const level of ["rookie", "club", "pro"] as const) {
+    g.difficulty = level;
+    roll = 0.9;
+    const fast = serve(false);
+    assert.ok(serve(true) < fast);
+    roll = 0.1;
+    assert.ok(serve(false) < fast);
+  }
+});
+
+test("running speed varies by bot level while both human baselines stay equal", () => {
+  const g = gameStateRef.current;
+  for (const [difficulty, cap] of [["rookie", 7.5], ["club", 9], ["pro", 10.5]] as const) {
+    for (const role of ["solo", "host"] as const) {
+      g.role = role;
+      g.difficulty = difficulty;
+      resetMatch();
+      g.playerPaddle.target = g.opponentPaddle.target = 5;
+      for (let i = 0; i < 3; i++) advance(g, 0.1);
+      assert.ok(Math.abs(g.playerPaddle.vx - 9) < 0.05);
+      assert.ok(Math.abs(g.opponentPaddle.vx - (role === "solo" ? cap : 9)) < 0.05);
+    }
+  }
 });
