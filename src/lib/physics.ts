@@ -61,19 +61,26 @@ export function serve(g: Game) {
 }
 
 function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
-  const dx = clamp((p.target - p.x) * 24, -speed, speed);
-  p.vx += (dx - p.vx) * (1 - Math.exp(-42 * dt));
+  if (p.phone) {
+    // Follow the latest 45 Hz target without adding the bot's acceleration lag.
+    p.vx = (p.target - p.x) * (1 - Math.exp(-85 * dt)) / dt;
+  } else {
+    const dx = clamp((p.target - p.x) * 24, -speed, speed);
+    p.vx += (dx - p.vx) * (1 - Math.exp(-42 * dt));
+  }
   p.x = clamp(p.x + p.vx * dt, -0.83, 0.83);
   p.swing = Math.max(0, p.swing - dt * 5);
   p.smash = Math.max(0, p.smash - dt);
   const pitch = p.tilt * 0.45 - 0.15 + p.swingSpeed * 0.08;
-  p.pitch += (side * pitch - p.pitch) * dt * 20;
-  p.yaw = side * (-0.22 - p.vx * 0.06);
-  p.roll = -side * 0.5 + p.vx * 0.048;
+  p.pitch += (side * pitch - p.pitch) * dt * (p.phone ? 72 : 20);
+  const lean = clamp(p.vx, -6, 6);
+  p.yaw = side * (-0.22 - lean * 0.06);
+  p.roll = -side * 0.5 + lean * 0.048;
   const lift = p.phone ? p.height : 0.065 * p.swing + (p.smash > 0 ? 0.045 : 0);
-  const reach = p.phone ? p.depth : -p.swing * 0.115;
-  p.y += (0.155 + lift - p.y) * dt * 38;
-  p.z += (side * (paddleZ + reach) - p.z) * dt * 38;
+  const reach = p.phone ? p.depth - 0.075 * Math.max(0, (p.smash - 0.16) / 0.16) : -p.swing * 0.115;
+  const follow = dt * (p.phone ? 72 : 38);
+  p.y += (0.155 + lift - p.y) * follow;
+  p.z += (side * (paddleZ + reach) - p.z) * follow;
 }
 
 function returnShot(g: Game, side: Side, paddle: Paddle) {
@@ -82,7 +89,7 @@ function returnShot(g: Game, side: Side, paddle: Paddle) {
   const offset = (b.x - paddle.x) / 0.22;
   const aim = g.role === "demo" ? Math.sin(g.rally * 2.25 + 0.75) * 0.41
     : side < 0 && g.role === "solo" ? g.botAim
-    : clamp(offset * 0.49 + paddle.vx * 0.1 - paddle.x * 0.32, -0.59, 0.59);
+    : clamp(offset * 0.49 + clamp(paddle.vx, -6, 6) * 0.1 - paddle.x * 0.32, -0.59, 0.59);
   const baseSpeed = smash ? 5.5 : 3.15 + Math.min(g.rally * 0.075, 0.67);
   const speed = baseSpeed + Math.max(0, paddle.swingSpeed) * 0.32;
   const flight = (Math.abs(b.z) + (smash ? 1.02 : 0.84)) / speed;
