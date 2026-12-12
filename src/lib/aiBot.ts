@@ -1,6 +1,6 @@
 import { clamp, halfLength, halfWidth, type Difficulty, type Game, type Stroke } from "./gameRef";
 
-const levels = {
+export const botLevels = {
   rookie: { delay: 0.28, miss: 0.22, power: 0.36, reach: 1.8, speed: 7.5 },
   club: { delay: 0.16, miss: 0.105, power: 0.56, reach: 2.9, speed: 9 },
   pro: { delay: 0.07, miss: 0.035, power: 0.76, reach: 3.6, speed: 10.5 },
@@ -8,11 +8,11 @@ const levels = {
 };
 
 export function botRunSpeed(difficulty: Difficulty): number {
-  return levels[difficulty].speed;
+  return botLevels[difficulty].speed;
 }
 
 export function botServe(g: Game): Stroke {
-  const level = levels[g.difficulty];
+  const level = botLevels[g.difficulty];
   const crosscourt = (g.localScore + g.awayScore) % 2 ? 1 : -1;
   const power = g.difficulty === "elite" ? 0.8 + Math.random() * 0.18
     : level.power + Math.random() * 0.32 - 0.08;
@@ -25,7 +25,7 @@ export function botServe(g: Game): Stroke {
 }
 
 export function planReturn(g: Game) {
-  const level = levels[g.difficulty];
+  const level = botLevels[g.difficulty];
   const elite = g.difficulty === "elite";
   const run = Math.abs(g.opponentPaddle.target - g.opponentPaddle.x);
   const pressure = ((g.ball.hot ? 0.13 : 0) + Math.max(0, run - 3) * 0.055) * (elite ? 0.45 : 1);

@@ -3,7 +3,9 @@ import {
   ArrowRight, Bot, Check, CircleHelp, Copy, Link2, LoaderCircle,
   Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
 } from "lucide-react";
+import { botLevels } from "@/lib/aiBot";
 import type { Difficulty } from "@/lib/gameRef";
+import { tempo } from "@/lib/physics";
 
 export type LobbyState = "ai" | "online" | "creating" | "joining" | "waiting" | "failed" | "closed";
 
@@ -26,6 +28,13 @@ const levels = [
   { value: "elite", label: "Elite", Icon: Signal },
 ] as const;
 
+const tactics = {
+  rookie: "Gentle returns near the middle.",
+  club: "Wider angles and changes of pace.",
+  pro: "Fast drives into open space.",
+  elite: "Attacks corners and hits behind you.",
+};
+
 export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, connect, switchMode, roomCode }: Props) {
   const [code, setCode] = useState("");
   const [copy, setCopy] = useState<"copied" | "manual" | null>(null);
@@ -33,6 +42,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
   const link = roomCode ? location.origin + "/?room=" + roomCode : "";
   const busy = state === "creating" || state === "joining";
   const canPair = !racket && !busy && state !== "waiting";
+  const { speed, early, late } = tempo[difficulty];
   return (
     <div className="lobby">
       <div className="brand">
@@ -60,6 +70,14 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
                     <Icon aria-hidden="true" />{label}
                   </button>
                 ))}
+              </div>
+              <div className="level-preview" aria-live="polite" aria-atomic="true">
+                <p>{tactics[difficulty]}</p>
+                <dl>
+                  <div><dt>Ball pace</dt><dd>{speed.toFixed(2)}×</dd></div>
+                  <div><dt>AI reaction</dt><dd>{Math.round(botLevels[difficulty].delay * 1000)} ms</dd></div>
+                  <div><dt>Swing time</dt><dd>{Math.round((early + late) * 1000)} ms</dd></div>
+                </dl>
               </div>
             </fieldset>
             <div className="start-options">
@@ -130,6 +148,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
           </button>}
         </section>
         <p><strong>Shape your shot.</strong> Swing or roll your wrist to aim, swing up for a lob, and swing faster for more pace. Tap Recenter on your phone if your grip shifts.</p>
+        <p><strong>Swing time.</strong> Swing when the cue appears. Higher levels give you less time to return the ball, and smashes shorten that window further.</p>
         <p><strong>Mouse and touch.</strong> Click or tap either side of the court to aim, or press Space for a power shot. On a paired phone, swipe to aim or tap to smash.</p>
         <p><strong>Scoring.</strong> Either service box counts. Two faults lose the point. Reach 7 and lead by 2 to win.</p>
       </dialog>

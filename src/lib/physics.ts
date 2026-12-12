@@ -1,5 +1,5 @@
 import { clamp, halfLength, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
-import { botRunSpeed, botServe, planReturn } from "./aiBot";
+import { botLevels, botRunSpeed, botServe, planReturn } from "./aiBot";
 import { fly, hitBall, intercept, step } from "./flight";
 
 const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
@@ -10,7 +10,7 @@ const recovering = (p: Player) => p.swing > 0.16;
 
 // Timing is in seconds on either side of predicted contact. Recovery is
 // the fraction of lateral displacement retained after hitting on the run.
-const tempo = {
+export const tempo = {
   rookie: { speed: 1, early: 0.48, late: 0.17, sprint: 9, recovery: 0.28 },
   club: { speed: 1.08, early: 0.34, late: 0.12, sprint: 9, recovery: 0.28 },
   pro: { speed: 1.22, early: 0.235, late: 0.085, sprint: 7.2, recovery: 0.5 },
@@ -20,7 +20,7 @@ const tempo = {
 
 function matchTempo(g: Game) {
   if (g.role === "host" || g.role === "guest") return tempo.online;
-  return g.role === "demo" ? tempo.rookie : tempo[g.difficulty];
+  return tempo[g.difficulty];
 }
 
 export function canSwing(g: Game) {
@@ -48,7 +48,7 @@ function point(g: Game, winner: Side, call: Call = "") {
     if ((g.localScore + g.awayScore) % 2) g.server = opposite(g.server);
   }
   const won = Math.max(g.localScore, g.awayScore) >= 7 && Math.abs(g.localScore - g.awayScore) >= 2;
-  g.phase = won ? "over" : "point";
+  g.phase = won && g.role !== "demo" ? "over" : "point";
   g.delay = retry ? 0.55 : 0.8;
   g.pending = null;
   for (const p of [g.playerPaddle, g.opponentPaddle]) {
@@ -85,7 +85,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     b.y = 2.85;
   }
   if (!serving && (bot || demo)) {
-    const aim = bot ? g.botAim : Math.sin(g.rally * 2.27 + 0.8) * 2.4;
+    const aim = bot ? g.botAim : Math.sin(g.rally * 2.27 + 0.8) * botLevels[g.difficulty].reach;
     shot = { ...shot, roll: aim * side / 3.2, tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
@@ -140,7 +140,9 @@ function rally(g: Game) {
       return point(g, g.lastHit, "Missed");
     }
     if (botReturns) {
-      const power = g.role === "demo" ? (g.rally % 6 === 0 ? 0.9 : 0.25) : g.botPower;
+      const power = g.role === "demo"
+        ? botLevels[g.difficulty].power + (g.rally % 4 === 0 ? 0.06 : -0.05)
+        : g.botPower;
       return launch(g, side, { hand: p.hand, power, tilt: 0, roll: 0 }, 0);
     }
     if (g.pending) return launch(g, side, g.pending, g.pending.timing);
@@ -176,7 +178,7 @@ export function advance(g: Game, delta: number) {
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;
       g.ball.z = g.server * halfLength;
       if (g.role === "demo") {
-        strike(g, g.server, { hand: 1, power: 0.45, roll: 0, tilt: 0 });
+        strike(g, g.server, { hand: 1, power: botLevels[g.difficulty].power, roll: 0, tilt: 0 });
       } else if (solo && g.server === -1 && (g.delay -= step) <= 0) {
         strike(g, g.server, botServe(g));
       }

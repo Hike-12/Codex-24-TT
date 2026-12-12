@@ -212,7 +212,10 @@ export default function Game() {
             else void document.documentElement.requestFullscreen?.().catch(() => {});
           }}>{fullscreen ? <Minimize /> : <Maximize />}</button>
         </div>
-        <Lobby state={lobby} difficulty={difficulty} setDifficulty={setDifficulty} roomCode={roomCode}
+        <Lobby state={lobby} difficulty={difficulty} roomCode={roomCode} setDifficulty={level => {
+          g.difficulty = level;
+          setDifficulty(level);
+        }}
           connect={connect} pair={pair} racket={racket} switchMode={back} start={() => {
             unlockAudio();
             g.role = "solo";

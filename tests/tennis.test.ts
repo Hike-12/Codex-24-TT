@@ -282,6 +282,27 @@ test("Rookie still buffers the first swing up to 480 ms early", () => {
   assert.ok(g.ball.hot);
 });
 
+test("the lobby previews progressively faster serves and returns for each level", () => {
+  const g = gameStateRef.current;
+  let serve = 0, drive = 0, arrival = Infinity;
+  for (const level of ["rookie", "club", "pro", "elite"] as const) {
+    g.role = "demo";
+    g.difficulty = level;
+    resetMatch();
+    advance(g, step);
+    assert.ok(g.shotKmh > serve, level);
+    serve = g.shotKmh;
+    for (let i = 0; i < 120 && g.rally === 1; i++) advance(g, 1 / 60);
+    assert.equal(g.rally, 2);
+    assert.ok(g.shotKmh > drive && g.eta < arrival, level);
+    drive = g.shotKmh;
+    arrival = g.eta;
+  }
+  g.role = "solo";
+  g.difficulty = "club";
+  resetMatch();
+});
+
 test("competitive serves and drives arrive sooner while a full lob retains its arc", () => {
   const g = gameStateRef.current;
   function measure(level: "club" | "pro" | "elite" | "online", tilt = 0) {
