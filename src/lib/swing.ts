@@ -155,7 +155,8 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
   let armed = true, lastSwing = -Infinity;
   let previousAt = -Infinity, previousLateral = 0, minimum = Infinity;
   let previous: MotionSample | undefined;
-  let preparation: { motion: MotionSample; low: number } | undefined;
+  let preparation: MotionSample | undefined;
+  let prepLow = 0;
   let pending: {
     first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
     lateral: number; samples: number; deliberate: boolean; turning: boolean;
@@ -180,14 +181,15 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     const gap = now - previousAt;
     // Low sensitivity should soften pace and aim without requiring twice
     // the physical effort just to register a stroke.
-    const effort = Math.max(speed / 120, force / 8.5) * Math.max(1, 0.8 / gain);
+    const arm = force / 8.5, wrist = speed / 120;
+    const effort = Math.max(arm, wrist) * Math.max(1, 0.8 / gain);
     // A steady backswing is still preparation. A fresh acceleration or
     // change in the dominant motion axis can start a stroke across the cue.
     const continuing = preparation && gap <= 80 &&
-      (force / 8.5 > speed / 120 ? alignedPush(preparation.motion, motion) : alignedTurn(preparation.motion, motion));
-    const low = continuing ? Math.min(preparation!.low, effort) : effort;
-    if (!listening || (continuing && effort < low + 0.4)) {
-      preparation = continuing || effort >= 1 ? { motion, low: listening ? low : effort } : undefined;
+      (arm > wrist ? alignedPush(preparation, motion) : alignedTurn(preparation, motion));
+    if (!listening || (continuing && effort < prepLow + 0.3)) {
+      prepLow = listening ? Math.min(prepLow, effort) : effort;
+      preparation = continuing || effort >= 0.64 ? motion : undefined;
       pending = undefined;
       previous = undefined;
       previousAt = now;
@@ -234,12 +236,14 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     const recent = gap >= 5 && gap <= 40 ? previous : undefined;
     const push = !!recent && alignedPush(recent, motion);
     const turn = !!recent && alignedTurn(recent, motion);
-    // A 30 Hz phone can straddle the peak. Accept two aligned near-peak
-    // pushes one frame apart without lowering the single-sample threshold.
-    const sustained = push && gap >= 25 && recent.force >= 7.5 && force >= 7.5;
-    // A lighter swing is convincing when both sensors agree for two frames.
+    // Two aligned frames can confirm a gentle stroke. With only one sensor
+    // require a rising signal, or two strong frames straddling a 30 Hz peak.
+    const lightPush = push && force >= 6.8 &&
+      (force > recent.force + 0.02 * gap || (gap >= 25 && recent.force >= 6.8));
+    const lightTurn = turn && speed >= 88 &&
+      (speed > angularSpeed(recent) + 0.25 * gap || (gap >= 25 && angularSpeed(recent) >= 88));
     const combined = push && turn && force >= 5.5 && speed >= 80;
-    const strength = Math.max(effort, sustained || combined ? 1 : 0);
+    const strength = lightPush || lightTurn || combined ? Math.max(1, effort) : effort;
     previous = motion;
     previousLateral = lateral;
     previousAt = now;

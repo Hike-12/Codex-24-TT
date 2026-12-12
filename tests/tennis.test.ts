@@ -294,27 +294,37 @@ test("a rising swing across the listening edge and a reversal with residual wris
   }
 });
 
-test("a light combined stroke registers once at different sample rates, even on low sensitivity", () => {
-  for (const hz of [30, 60, 120]) for (const gain of [0.5, 1]) {
+test("gentle arm, wrist and combined swings register once across sensor rates and sample offsets", () => {
+  const strokes = [[105, 0, 1], [0, 8.2, 1], [105, 8.2, 1], [230, 11, 0.5]] as const;
+  for (const hz of [30, 60, 120]) for (const [speed, force, gain] of strokes) for (const offset of [0, 0.25, 0.5, 0.75]) {
     const shots: Stroke[] = [];
     const detector = swingDetector(shot => shots.push(shot));
-    const peak = gain === 1 ? [105, 8.2] : [230, 11];
-    for (let t = 0; t < 150; t += 1000 / hz) {
+    for (let t = offset * 1000 / hz; t < 150; t += 1000 / hz) {
       const wave = Math.sin(Math.PI * t / 150);
       const sample = readMotion({
-        rotationRate: { alpha: 0, beta: 0, gamma: peak[0]! * wave },
-        acceleration: { x: 0, y: peak[1]! * wave, z: 0 },
+        rotationRate: { alpha: 0, beta: 0, gamma: speed * wave },
+        acceleration: { x: 0, y: force * wave, z: 0 },
       } as DeviceMotionEvent, 0, 0, 0, 0, gain)!;
       detector.sample(sample, t, true, gain);
     }
     detector.flush();
-    assert.equal(shots.length, 1, hz + " Hz at gain " + gain);
+    assert.equal(shots.length, 1, JSON.stringify({ hz, speed, force, gain, offset }));
     assert.ok(shots[0]!.power < 0.6);
   }
   const detector = swingDetector(() => assert.fail("an isolated light sample must not trigger"));
   detector.sample({ ...motion, forward: 8, force: 8, turnRate: 108 }, 0);
   detector.sample(motion, 16);
   detector.flush();
+});
+
+test("steady light preparation through the cue cannot auto-return a ball", () => {
+  for (const hz of [30, 60, 120]) {
+    const detector = swingDetector(() => assert.fail("held motion counted as a shot"));
+    for (let i = 0; i < 30; i++) {
+      detector.sample({ ...motion, forward: 7, force: 7, turnRate: 99 }, i * 1000 / hz, i >= 10);
+    }
+    detector.flush();
+  }
 });
 
 test("a tap overlapping a real wrist swing preserves the return without boosting it", () => {
