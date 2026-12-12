@@ -15,6 +15,7 @@ export function impact(g: Game, sound: Sound, speed: number, x: number, z: numbe
   effect.speed = speed;
   effect.x = x;
   effect.z = z;
+  if (sound === "paddle" && (g.role === "solo" || g.role === "host")) g.onHit?.(g.lastHit, speed);
   if (sound === "bounce") {
     const ring = g.rings[g.ringIndex]!;
     ring.x = x;
@@ -65,11 +66,14 @@ function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
   p.x = clamp(p.x + p.vx * dt, -0.83, 0.83);
   p.swing = Math.max(0, p.swing - dt * 5);
   p.smash = Math.max(0, p.smash - dt);
-  p.pitch += (side * (p.tilt * 0.45 - 0.15) - p.pitch) * dt * 20;
+  const pitch = p.tilt * 0.45 - 0.15 + p.swingSpeed * 0.08;
+  p.pitch += (side * pitch - p.pitch) * dt * 20;
   p.yaw = side * (-0.22 - p.vx * 0.06);
   p.roll = -side * 0.5 + p.vx * 0.048;
-  p.y = 0.155 + 0.065 * p.swing + (p.smash > 0 ? 0.045 : 0);
-  p.z = side * (paddleZ - p.swing * 0.115);
+  const lift = p.phone ? p.height : 0.065 * p.swing + (p.smash > 0 ? 0.045 : 0);
+  const reach = p.phone ? p.depth : -p.swing * 0.115;
+  p.y += (0.155 + lift - p.y) * dt * 38;
+  p.z += (side * (paddleZ + reach) - p.z) * dt * 38;
 }
 
 function returnShot(g: Game, side: Side, paddle: Paddle) {
@@ -79,8 +83,9 @@ function returnShot(g: Game, side: Side, paddle: Paddle) {
   const aim = g.role === "demo" ? Math.sin(g.rally * 2.25 + 0.75) * 0.41
     : side < 0 && g.role === "solo" ? g.botAim
     : clamp(offset * 0.49 + paddle.vx * 0.1 - paddle.x * 0.32, -0.59, 0.59);
-  const speed = smash ? 5.5 : 3.15 + Math.min(g.rally * 0.075, 0.67);
-  const flight = (paddleZ + (smash ? 1.02 : 0.84)) / speed;
+  const baseSpeed = smash ? 5.5 : 3.15 + Math.min(g.rally * 0.075, 0.67);
+  const speed = baseSpeed + Math.max(0, paddle.swingSpeed) * 0.32;
+  const flight = (Math.abs(b.z) + (smash ? 1.02 : 0.84)) / speed;
   b.spin = paddle.tilt * 2.25 + (smash ? 1.6 : 0);
   b.curve = clamp(paddle.vx * 0.52, -1.7, 1.7);
   b.vx = (aim - b.x) / flight - b.curve * flight / 2;
@@ -115,7 +120,7 @@ function bounce(g: Game) {
   b.spin *= 0.62;
 }
 
-function simulateBall(g: Game, dt: number) {
+function simulateBall(g: Game, dt: number, previousZ: number, previousY: number) {
   const b = g.ball;
   const x = b.x, y = b.y, z = b.z;
   const drag = 1 - dt * 0.085;
@@ -139,19 +144,23 @@ function simulateBall(g: Game, dt: number) {
     if (g.phase !== "rally") return;
   }
 
-  // Intersect the whole flight segment with the receiving paddle plane.
+  // Sweep both the ball and the paddle so a forward stroke cannot skip contact.
   const side = opposite(g.lastHit);
-  if (g.landed && z * side < paddleZ && b.z * side >= paddleZ) {
-    const p = side > 0 ? g.playerPaddle : g.opponentPaddle;
-    const t = (side * paddleZ - z) / (b.z - z);
+  const p = side > 0 ? g.playerPaddle : g.opponentPaddle;
+  const before = (previousZ - z) * side;
+  const after = (p.z - b.z) * side;
+  if (g.landed && before > 0 && after <= 0) {
+    const t = before / (before - after);
     const hitX = x + (b.x - x) * t;
     const hitY = y + (b.y - y) * t;
     const paddleX = p.x - p.vx * dt * (1 - t);
-    const swung = side < 0 || !g.racket || p.smash > 0;
-    if (swung && Math.abs(hitX - paddleX) <= 0.215 && Math.abs(hitY - p.y) <= 0.255) {
+    const paddleY = previousY + (p.y - previousY) * t;
+    const phone = side === 1 ? g.racket : p.phone;
+    const swung = !phone || p.smash > 0 || p.swingSpeed > 0.18;
+    if (swung && Math.abs(hitX - paddleX) <= 0.215 && Math.abs(hitY - paddleY) <= 0.255) {
       b.x = hitX;
       b.y = hitY;
-      b.z = side * paddleZ;
+      b.z = z + (b.z - z) * t;
       return returnShot(g, side, p);
     }
   }
@@ -179,6 +188,8 @@ export function advance(g: Game, delta: number) {
       incoming.target = clamp(b.x + b.vx * timeToHit, -0.72, 0.72);
       if (g.rally > 0 && g.rally % 7 === 0 && timeToHit < 0.14) incoming.smash = 0.2;
     }
+    const receiver = g.lastHit === 1 ? g.opponentPaddle : g.playerPaddle;
+    const previousZ = receiver.z, previousY = receiver.y;
     movePaddle(g.playerPaddle, 1, step, 6);
     const bot = g.role === "solo";
     const speed = bot && g.phase === "rally" ? moveBot(g, step) : 6;
@@ -190,7 +201,7 @@ export function advance(g: Game, delta: number) {
       b.y = 0.225 + Math.sin(g.time * 2.6) * 0.018;
       if (bot && g.server < 0 && (g.delay -= step) <= 0) serve(g);
     } else if (g.phase === "rally" && g.role !== "guest") {
-      simulateBall(g, step);
+      simulateBall(g, step, previousZ, previousY);
     } else if (g.phase === "point" && g.role !== "guest" && (g.delay -= step) <= 0) {
       g.phase = "ready";
       g.delay = 1.15;

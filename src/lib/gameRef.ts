@@ -15,7 +15,7 @@ function paddle(side: Side) {
   return {
     x: side * 0.28, y: 0.16, z: side * paddleZ,
     target: side * 0.28, vx: 0, pitch: 0, yaw: 0, roll: -side * 0.45,
-    tilt: 0, smash: 0, swing: 0,
+    tilt: 0, smash: 0, swing: 0, height: 0, depth: 0, swingSpeed: 0, phone: false,
   };
 }
 
@@ -25,6 +25,7 @@ function match() {
   return {
     phase: "ready" as Phase, resume: "ready" as Phase,
     role: "solo" as Role, difficulty: "club" as Difficulty, racket: false,
+    onHit: undefined as ((side: Side, speed: number) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     serveBounce: false, netCord: false, landed: false, rally: 0,
@@ -41,8 +42,8 @@ export const gameStateRef = { current: match() };
 
 export function resetMatch() {
   const g = gameStateRef.current;
-  const { role, difficulty, effect, racket } = g;
-  Object.assign(g, match(), { role, difficulty, effect, racket });
+  const { role, difficulty, effect, racket, onHit } = g;
+  Object.assign(g, match(), { role, difficulty, effect, racket, onHit });
   if (role === "guest") g.server = -1;
 }
 
