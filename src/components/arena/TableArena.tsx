@@ -2,13 +2,15 @@ import { Environment, Lightformer, Sparkles } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { CanvasTexture, Color, PerspectiveCamera, RepeatWrapping, SRGBColorSpace } from "three";
-import { halfLength, halfWidth } from "@/lib/gameRef";
+import { halfLength, halfWidth, paddleZ } from "@/lib/gameRef";
 import { stadium } from "./stadium";
 
 const white = new Color(1.12, 1.24, 1.3);
 const cyan = new Color(0.03, 1.7, 2.5);
 
-function CourtView({ demo }: { demo: boolean }) {
+type ViewProps = { demo: boolean; racket: boolean };
+
+function CourtView({ demo, racket }: ViewProps) {
   const camera = useThree(state => state.camera) as PerspectiveCamera;
   const aspect = useThree(state => state.size.width / state.size.height);
   const background = useMemo(() => stadium(aspect), [aspect]);
@@ -22,7 +24,10 @@ function CourtView({ demo }: { demo: boolean }) {
     camera.position.set(0, height, distance);
     camera.rotation.set(-pitch, 0, 0);
     const nearDepth = (distance - halfLength) * Math.cos(pitch) + height * Math.sin(pitch);
-    const field = Math.max(0.385, halfWidth / (nearDepth * aspect * 0.93));
+    // Keep the blade visible at full sideways reach, raised and pulled back.
+    const closest = (distance - paddleZ - 0.16) * Math.cos(pitch) + (height - 0.395) * Math.sin(pitch);
+    const field = Math.max(0.385, halfWidth / (nearDepth * aspect * 0.93),
+      racket && !demo ? (0.82 + 0.14) / (closest * aspect) : 0);
     camera.fov = 2 * Math.atan(field) * 180 / Math.PI;
     if (demo) {
       if (portrait) {
@@ -35,7 +40,7 @@ function CourtView({ demo }: { demo: boolean }) {
       }
     }
     camera.updateProjectionMatrix();
-  }, [camera, aspect, demo]);
+  }, [camera, aspect, demo, racket]);
   return <primitive object={background} attach="background" />;
 }
 
@@ -151,10 +156,10 @@ function Court() {
   );
 }
 
-export default function TableArena({ demo }: { demo: boolean }) {
+export default function TableArena({ demo, racket }: ViewProps) {
   return (
     <>
-      <CourtView demo={demo} />
+      <CourtView demo={demo} racket={racket} />
       <hemisphereLight args={["#dbefff", "#506693", 1.1]} />
       <directionalLight position={[-2.5, 4, 2]} intensity={2.15} />
       <directionalLight position={[3, 2, -4]} color="#7edcff" intensity={2.4} />

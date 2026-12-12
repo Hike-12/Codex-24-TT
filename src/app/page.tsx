@@ -187,7 +187,7 @@ export default function Game() {
           if (event.pointerType !== "mouse") event.currentTarget.setPointerCapture(event.pointerId);
           if (g.phase === "rally") armSmash();
         }}>
-        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} />
+        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} racket={racket} />
       </div>
       {menu ? <>
         <div className="tools">

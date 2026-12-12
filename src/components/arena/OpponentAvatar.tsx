@@ -88,7 +88,7 @@ export function PlayerPaddle() {
   useFrame(() => {
     const p = gameStateRef.current.playerPaddle;
     ref.current.position.set(p.x, p.y, p.z);
-    ref.current.rotation.set(p.pitch - p.swing * 0.4, p.yaw, -p.roll);
+    ref.current.rotation.set(p.phone ? p.pitch : p.pitch - p.swing * 0.4, p.yaw, -p.roll);
   });
   return <group ref={ref}><Paddle near /></group>;
 }
@@ -107,8 +107,8 @@ export function OpponentAvatar() {
     body.current.rotation.set(0.17, -p.x * 0.22, -p.x * 0.27);
     body.current.updateMatrixWorld();
     head.current.lookAt(ball.x, Math.max(0.12, ball.y), ball.z);
-    racket.current.position.set(p.x, p.y + 0.042, p.z);
-    racket.current.rotation.set(-p.pitch + p.swing * 0.48, p.yaw, -p.roll);
+    racket.current.position.set(p.x, p.phone ? p.y : p.y + 0.042, p.z);
+    racket.current.rotation.set(p.phone ? p.pitch : -p.pitch + p.swing * 0.48, p.yaw, -p.roll);
     shoulder.set(-0.195, 0.112, 0).applyMatrix4(body.current.matrixWorld);
     wrist.copy(grip).applyQuaternion(racket.current.quaternion).add(racket.current.position);
     elbow.lerpVectors(shoulder, wrist, 0.51);
