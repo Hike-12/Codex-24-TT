@@ -15,7 +15,8 @@ function paddle(side: Side) {
   return {
     x: side * 0.28, y: 0.16, z: side * paddleZ,
     target: side * 0.28, vx: 0, pitch: 0, yaw: 0, roll: -side * 0.45,
-    tilt: 0, smash: 0, swing: 0, height: 0, depth: 0, swingSpeed: 0, phone: false,
+    tilt: 0, turn: 0, lean: 0, smash: 0, swing: 0,
+    height: 0, depth: 0, swingSpeed: 0, phone: false,
   };
 }
 

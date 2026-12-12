@@ -61,9 +61,12 @@ export function serve(g: Game) {
 }
 
 function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
+  // Settle hand tremor gently, but catch up within a few frames on a stroke.
+  const change = Math.max(Math.abs(p.target - p.x), Math.abs(0.155 + p.height - p.y),
+    Math.abs(paddleZ + p.depth - side * p.z));
+  const follow = p.phone ? 1 - Math.exp(-(38 + Math.min(65, change * 950)) * dt) : 38 * dt;
   if (p.phone) {
-    // Follow the latest 45 Hz target without adding the bot's acceleration lag.
-    p.vx = (p.target - p.x) * (1 - Math.exp(-85 * dt)) / dt;
+    p.vx = (p.target - p.x) * follow / dt;
   } else {
     const dx = clamp((p.target - p.x) * 24, -speed, speed);
     p.vx += (dx - p.vx) * (1 - Math.exp(-42 * dt));
@@ -71,14 +74,18 @@ function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
   p.x = clamp(p.x + p.vx * dt, -0.83, 0.83);
   p.swing = Math.max(0, p.swing - dt * 5);
   p.smash = Math.max(0, p.smash - dt);
-  const pitch = p.tilt * 0.45 - 0.15 + p.swingSpeed * 0.08;
-  p.pitch += (side * pitch - p.pitch) * dt * (p.phone ? 72 : 20);
-  const lean = clamp(p.vx, -6, 6);
-  p.yaw = side * (-0.22 - lean * 0.06);
-  p.roll = -side * 0.5 + lean * 0.048;
+  if (p.phone) {
+    const pitch = p.tilt * 0.46 - 0.15 + p.swingSpeed * 0.08;
+    p.pitch += (side * pitch - p.pitch) * follow;
+    p.yaw += (p.turn - side * 0.22 - p.yaw) * follow;
+    p.roll += (side * (p.lean - 0.5) - p.roll) * follow;
+  } else {
+    p.pitch += (side * (p.tilt * 0.45 - 0.15) - p.pitch) * dt * 20;
+    p.yaw = side * (-0.22 - p.vx * 0.06);
+    p.roll = -side * 0.5 + p.vx * 0.048;
+  }
   const lift = p.phone ? p.height : 0.065 * p.swing + (p.smash > 0 ? 0.045 : 0);
   const reach = p.phone ? p.depth - 0.075 * Math.max(0, (p.smash - 0.16) / 0.16) : -p.swing * 0.115;
-  const follow = dt * (p.phone ? 72 : 38);
   p.y += (0.155 + lift - p.y) * follow;
   p.z += (side * (paddleZ + reach) - p.z) * follow;
 }

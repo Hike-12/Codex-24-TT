@@ -5,6 +5,11 @@ import { armSmash, clamp, gameStateRef } from "@/lib/gameRef";
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 
+// Suppress sensor noise without a jump at the edge of the neutral zone.
+function deadzone(value: number, radius: number) {
+  return Math.sign(value) * Math.max(0, Math.abs(value) - radius);
+}
+
 export function useGyroPaddle(onSwing?: () => void) {
   const [mode, setMode] = useState<Mode>("pointer");
   const active = useRef(false);
@@ -17,7 +22,9 @@ export function useGyroPaddle(onSwing?: () => void) {
     active.current = false;
     neutral.current = null;
     motionOnly.current = false;
-    Object.assign(gameStateRef.current.playerPaddle, { target: 0, tilt: 0, height: 0, depth: 0, swingSpeed: 0 });
+    Object.assign(gameStateRef.current.playerPaddle, {
+      target: 0, tilt: 0, turn: 0, lean: 0, height: 0, depth: 0, swingSpeed: 0,
+    });
     setMode("pointer");
   }, []);
 
@@ -60,19 +67,25 @@ export function useGyroPaddle(onSwing?: () => void) {
     const offset = new Vector3();
     const up = new Vector3();
     const initialUp = new Vector3();
-    let useLean = false;
+    const right = new Vector3();
+    const toward = new Vector3();
     let lastFlick = -Infinity;
     let lastMotion = 0;
-    let lateral = 0, vertical = 0;
+    let turn = 0, lean = 0, vertical = 0;
     let angle = 0, cos = 1, sin = 0;
     function updatePaddle() {
       const paddle = gameStateRef.current.playerPaddle;
+      // Blend twists and side leans continuously even when they oppose each other.
+      const weight = turn * turn + lean * lean;
+      const lateral = weight ? (turn ** 3 + lean ** 3) / weight : 0;
       // About 15 degrees from the calibrated grip reaches either sideline.
-      paddle.target = clamp(lateral * (onSwing ? 3.1 : 2.4) + offset.x, -0.82, 0.82);
+      paddle.target = clamp(lateral * (onSwing ? 3.2 : 2.4) + offset.x, -0.82, 0.82);
       paddle.tilt = clamp(vertical / 0.46, -1, 1);
       if (!onSwing) return;
+      paddle.turn = clamp(turn, -1, 1);
+      paddle.lean = clamp(lean, -1, 1);
       paddle.height = clamp(vertical * 0.38 + offset.y, -0.11, 0.24);
-      paddle.depth = clamp(offset.z, -0.23, 0.16);
+      paddle.depth = clamp(vertical * 0.24 + offset.z, -0.23, 0.16);
       paddle.swingSpeed = clamp(-velocity.z, -3, 3);
     }
     function trackPose() {
@@ -87,10 +100,17 @@ export function useGyroPaddle(onSwing?: () => void) {
         velocity.set(0, 0, 0);
         offset.set(0, 0, 0);
         lastMotion = 0;
-        useLean = false;
         angle = rotation;
         cos = Math.cos(angle * rad);
         sin = Math.sin(angle * rad);
+        // Build table axes in the neutral phone frame. Forward is along the
+        // top edge when flat, and through the back when held upright.
+        if (!motionOnly.current) initialUp.set(0, 0, 1).applyQuaternion(neutral.current);
+        right.set(cos, -sin, 0);
+        toward.crossVectors(right, initialUp);
+        if (toward.lengthSq() < 0.01) toward.set(0, 0, 1);
+        toward.normalize();
+        right.crossVectors(initialUp, toward).normalize();
         setMode("gyro");
       }
       pose.premultiply(neutral.current);
@@ -99,14 +119,10 @@ export function useGyroPaddle(onSwing?: () => void) {
       const { x, y, z, w } = pose;
       const length = Math.hypot(x, y, z);
       const scale = length < 1e-6 ? 0 : 2 * Math.atan2(length, Math.abs(w)) / length * Math.sign(w);
-      const turn = (x * sin + y * cos) * scale;
-      const lean = -z * scale;
-      // A diagonal grip can straddle both axes. Keep the dominant gesture
-      // until the other is clearly stronger, so noise cannot flip aim.
-      if (Math.abs(lean) > Math.abs(turn) * 1.3) useLean = true;
-      if (Math.abs(turn) > Math.abs(lean) * 1.3) useLean = false;
-      lateral = useLean ? lean : turn;
-      vertical = (x * cos - y * sin) * scale;
+      const threshold = 0.35 * rad;
+      turn = deadzone((x * sin + y * cos) * scale, threshold);
+      lean = deadzone(-z * scale, threshold);
+      vertical = deadzone((x * cos - y * sin) * scale, threshold);
       updatePaddle();
     }
     function orient({ alpha, beta, gamma }: DeviceOrientationEvent) {
@@ -129,15 +145,23 @@ export function useGyroPaddle(onSwing?: () => void) {
           trackPose();
         }
       }
-      if (!neutral.current || a?.z == null) return;
+      if (!neutral.current || !a || (a.x == null && a.y == null && a.z == null)) return;
       // Integrate only short, gravity-free strokes in the calibrated frame.
       // Damping returns the estimate to neutral instead of accumulating drift.
-      const dt = lastMotion ? clamp((event.timeStamp - lastMotion) / 1000, 0, 0.05) : 1 / 60;
+      const gap = (event.timeStamp - lastMotion) / 1000;
+      if (gap > 0.15) {
+        velocity.set(0, 0, 0);
+        offset.set(0, 0, 0);
+      }
+      const dt = lastMotion && gap <= 0.15 ? clamp(gap, 0, 0.05) : 1 / 60;
       lastMotion = event.timeStamp;
-      acceleration.set(a.x ?? 0, a.y ?? 0, a.z).applyQuaternion(pose);
-      const { x, y } = acceleration;
-      acceleration.x = x * cos - y * sin;
-      acceleration.y = y * cos + x * sin;
+      acceleration.set(a.x ?? 0, a.y ?? 0, a.z ?? 0).applyQuaternion(pose);
+      if (!Number.isFinite(acceleration.lengthSq())) return;
+      acceleration.set(
+        deadzone(acceleration.dot(right), 0.14),
+        deadzone(acceleration.dot(initialUp), 0.14),
+        deadzone(acceleration.dot(toward), 0.14),
+      );
       if (onSwing) {
         velocity.multiplyScalar(Math.exp(-5 * dt)).addScaledVector(acceleration, dt).clampLength(0, 3);
         offset.multiplyScalar(Math.exp(-4 * dt)).addScaledVector(velocity, dt * 2);

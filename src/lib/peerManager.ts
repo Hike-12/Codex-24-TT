@@ -59,7 +59,8 @@ export function command(action: Command) {
 }
 
 // Every snapshot starts with the same self-contained paddle input in millimetres.
-const inputWords = 8;
+// Sequence, X, tilt, smash timer, Y, Z, velocity, phone flag, turn and lean.
+const inputWords = 10;
 const snapshotWords = inputWords + 14;
 
 function encode(packet: Int16Array, sequence: number) {
@@ -73,22 +74,24 @@ function encode(packet: Int16Array, sequence: number) {
   packet[5] = Math.round(p.depth * 1000);
   packet[6] = Math.round(p.swingSpeed * 1000);
   packet[7] = Number(p.phone);
+  packet[8] = Math.round(p.turn * 1000);
+  packet[9] = Math.round(p.lean * 1000);
   if (packet.length === inputWords) return;
-  packet[8] = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
+  packet[10] = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
     (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6);
-  packet[9] = g.awayScore;
-  packet[10] = g.localScore;
-  packet[11] = Math.round(b.x * 1000);
-  packet[12] = Math.round(b.y * 1000);
-  packet[13] = Math.round(b.z * 1000);
-  packet[14] = Math.round(p.x * 1000);
-  packet[15] = Math.round(p.swing * 1000);
-  packet[16] = Math.round(g.opponentPaddle.swing * 1000);
-  packet[17] = e.id;
-  packet[18] = Math.round(e.speed * 1000);
-  packet[19] = Math.round(e.x * 1000);
-  packet[20] = Math.round(e.z * 1000);
-  packet[21] = g.rally;
+  packet[11] = g.awayScore;
+  packet[12] = g.localScore;
+  packet[13] = Math.round(b.x * 1000);
+  packet[14] = Math.round(b.y * 1000);
+  packet[15] = Math.round(b.z * 1000);
+  packet[16] = Math.round(p.x * 1000);
+  packet[17] = Math.round(p.swing * 1000);
+  packet[18] = Math.round(g.opponentPaddle.swing * 1000);
+  packet[19] = e.id;
+  packet[20] = Math.round(e.speed * 1000);
+  packet[21] = Math.round(e.x * 1000);
+  packet[22] = Math.round(e.z * 1000);
+  packet[23] = g.rally;
 }
 
 function applyInput(p: Paddle, packet: Int16Array, local: boolean) {
@@ -99,6 +102,8 @@ function applyInput(p: Paddle, packet: Int16Array, local: boolean) {
   p.depth = clamp(packet[5]! / 1000, -0.23, 0.16);
   p.swingSpeed = clamp(packet[6]! / 1000, -3, 3);
   p.phone = local || packet[7] === 1;
+  p.turn = clamp(packet[8]! / 1000, -1, 1);
+  p.lean = clamp(packet[9]! / 1000, -1, 1);
   if (!local) p.smash = clamp(packet[3]! / 1000, 0, 0.32);
 }
 
@@ -118,36 +123,36 @@ export function interpolateGuest(now: number) {
 
 function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   const g = gameStateRef.current;
-  const flags = packet[8]!;
+  const flags = packet[10]!;
   const phase = phases[flags & 7], sound = sounds[flags >> 6];
-  if (!phase || !sound || packet[9]! < 0 || packet[10]! < 0) return lastEffect;
+  if (!phase || !sound || packet[11]! < 0 || packet[12]! < 0) return lastEffect;
   const now = performance.now();
   interpolateGuest(now);
   const snap = !sampleTime || g.phase !== phase;
   sampleTime = now;
-  to.x = -packet[11]! / 1000;
-  to.y = packet[12]! / 1000;
-  to.z = -packet[13]! / 1000;
-  to.paddle = -packet[14]! / 1000;
+  to.x = -packet[13]! / 1000;
+  to.y = packet[14]! / 1000;
+  to.z = -packet[15]! / 1000;
+  to.paddle = -packet[16]! / 1000;
   from.x = snap ? to.x : g.ball.x;
   from.y = snap ? to.y : g.ball.y;
   from.z = snap ? to.z : g.ball.z;
   from.paddle = snap ? to.paddle : g.opponentPaddle.x;
   g.phase = phase;
-  g.localScore = packet[9]!;
-  g.awayScore = packet[10]!;
+  g.localScore = packet[11]!;
+  g.awayScore = packet[12]!;
   g.server = flags & 8 ? -1 : 1;
   g.winner = flags & 16 ? -1 : 1;
   g.ball.hot = !!(flags & 32);
-  g.opponentPaddle.swing = packet[15]! / 1000;
+  g.opponentPaddle.swing = packet[17]! / 1000;
   // Local input runs through the same fixed-step paddle model without waiting
   // for a round trip. Only the host confirms contact and awards points.
-  g.playerPaddle.swing = packet[16]! / 1000;
-  g.rally = packet[21]!;
-  if (lastEffect !== undefined && lastEffect !== packet[17]) {
-    impact(g, sound, packet[18]! / 1000, -packet[19]! / 1000, -packet[20]! / 1000);
+  g.playerPaddle.swing = packet[18]! / 1000;
+  g.rally = packet[23]!;
+  if (lastEffect !== undefined && lastEffect !== packet[19]) {
+    impact(g, sound, packet[20]! / 1000, -packet[21]! / 1000, -packet[22]! / 1000);
   }
-  return packet[17];
+  return packet[19];
 }
 
 function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms: number) => void, racket: boolean, joining: boolean) {
@@ -228,7 +233,7 @@ export function leaveRoom(mode: Mode = "match") {
   const g = gameStateRef.current;
   if (mode === "racket") {
     g.racket = false;
-    Object.assign(g.playerPaddle, { phone: false, height: 0, depth: 0, swingSpeed: 0, tilt: 0 });
+    Object.assign(g.playerPaddle, { phone: false, turn: 0, lean: 0, height: 0, depth: 0, swingSpeed: 0, tilt: 0 });
   } else {
     sampleTime = 0;
     g.role = "solo";
