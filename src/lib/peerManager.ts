@@ -1,8 +1,7 @@
 import type { DataConnection, Peer } from "peerjs";
-import { calls, clamp, fullStamina, gameStateRef, resetMatch, shotNames, type Phase, type ShotInput, type Side, type Sound, type Stroke } from "./gameRef";
+import { calls, clamp, fullStamina, gameStateRef, maxDrivePower, resetMatch, shotNames, type Phase, type ShotInput, type Side, type Sound, type Stroke } from "./gameRef";
 import { impact, startCountdown, strike } from "./physics";
 import { peakWindowMs } from "./swing";
-import { maxDrivePower } from "./racket";
 
 const interval = 1000 / 45;
 const phases: Phase[] = ["ready", "rally", "point", "over", "paused", "waiting", "countdown"];
@@ -79,6 +78,7 @@ export function updateRacketStamina(stamina: number) {
 export function playStroke(shot: ShotInput = keyboardSmash) {
   const g = gameStateRef.current;
   if (g.role === "demo") return g.onPractice?.(shot);
+  if (shot === "tap" && (g.phase !== "ready" || g.server !== 1)) return;
   if ((g.phase !== "ready" && g.phase !== "rally") ||
       (g.role !== "solo" && !sessions.match.ready)) return;
   if (g.role === "guest") send("match", shot);

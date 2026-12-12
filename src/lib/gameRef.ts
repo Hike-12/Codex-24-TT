@@ -22,6 +22,8 @@ export const radius = 0.034;
 // Two regular returns earn one smash. Each player can bank two smashes.
 export const smashCost = 2;
 export const fullStamina = smashCost * 2;
+export const minBoostPower = 0.35;
+export const maxDrivePower = 0.76;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 function player(side: Side) {

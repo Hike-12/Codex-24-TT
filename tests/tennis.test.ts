@@ -742,6 +742,25 @@ test("a single tap upgrades the matching pending drive without overwriting timin
   }
 });
 
+test("an exhausted phone player keeps the exact pace and spin of their unboosted shot", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const power of [0.43, 0.74]) {
+    const hit = (tap: boolean) => {
+      resetMatch();
+      atContact(1);
+      g.playerPaddle.stamina = 0;
+      const pad = racketControls(input => strike(g, 1, input));
+      pad.motion({ ...neutral, power, roll: 0.4, tilt: 0.12 }, 0, true);
+      if (tap) { pad.press(65); pad.tap(65); }
+      advance(g, step);
+      assert.equal(g.playerPaddle.stamina, 1);
+      return { ...g.ball };
+    };
+    assert.deepEqual(hit(true), hit(false));
+  }
+});
+
 test("a tap during peak capture works, but expired, reversed, weak and reset combos cannot smash", () => {
   const inputs: ShotInput[] = [];
   const pad = racketControls(input => inputs.push(input));

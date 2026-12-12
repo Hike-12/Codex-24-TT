@@ -1,8 +1,7 @@
 import { shotShape } from "./flight";
-import { clamp, type ShotInput, type Stroke } from "./gameRef";
+import { clamp, maxDrivePower, minBoostPower, type ShotInput, type Stroke } from "./gameRef";
 
 const boostWindowMs = 420;
-export const maxDrivePower = 0.76;
 
 // Send the return immediately. A later tap can upgrade that same drive
 // until contact, but cannot take a second swing or aim on the player's behalf.
@@ -38,7 +37,7 @@ export function racketControls(send: (input: ShotInput) => void) {
     const shot = { ...raw, power };
     moveAt = at;
     available = 0;
-    if (deliberate && power >= 0.35 && shotShape(shot).name === "Drive") {
+    if (deliberate && power >= minBoostPower && shotShape(shot).name === "Drive") {
       available = ++sequence;
       shot.motionId = available;
     }

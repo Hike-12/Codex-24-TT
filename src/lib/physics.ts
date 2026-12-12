@@ -97,7 +97,8 @@ export function strike(g: Game, side: Side, shot: ShotInput) {
   }
   if ("boost" in shot) {
     const pending = g.pending;
-    if (g.phase === "rally" && g.lastHit !== side && pending && pending !== "miss") {
+    if (g.phase === "rally" && g.lastHit !== side && pending && pending !== "miss" &&
+        player(g, side).stamina >= smashCost) {
       g.pending = { ...boostDrive(pending, shot.boost), timing: pending.timing };
     }
     return;
