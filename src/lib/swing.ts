@@ -137,7 +137,7 @@ export const peakWindowMs = 35;
 
 export function swingDetector(emit: (shot: Stroke) => void) {
   let armed = true, lastSwing = -Infinity;
-  let previousAt = -Infinity, minimum = Infinity;
+  let previousAt = -Infinity, previousLateral = 0, minimum = Infinity;
   let pending: {
     first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
     lateral: number; samples: number;
@@ -179,11 +179,16 @@ export function swingDetector(emit: (shot: Stroke) => void) {
     // a fresh rise so a single long follow-through doesn't auto-repeat.
     const strength = Math.max(speed / 120, force / 8.5);
     const sparse = now - previousAt > 80;
+    // A 30 Hz device may only deliver one sample after the trigger.
+    // Count a consistent lead-in without extending the capture window.
+    const lead = now - previousAt <= 40 && previousLateral * lateral > 0 ? previousLateral : 0;
+    previousLateral = lateral;
     previousAt = now;
     minimum = elapsed < 300 ? strength : Math.min(minimum, strength);
     if (elapsed >= 320 && (sparse || minimum < 1 || strength >= minimum + 0.35)) armed = true;
     if (!armed || elapsed < 300 || strength < 1) return false;
-    pending = { first: motion, fastest: motion, push: motion, speed, lateral, samples: lateral ? 1 : 0 };
+    pending = { first: motion, fastest: motion, push: motion, speed,
+      lateral: lateral + lead, samples: lead ? 2 : lateral ? 1 : 0 };
     armed = false;
     minimum = strength;
     lastSwing = now;

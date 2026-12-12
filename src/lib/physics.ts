@@ -141,6 +141,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   g.rally++;
   // Keep the racket on the ball side after the automatic approach.
   p.hand = serving ? shot.hand : (b.x - p.x) * side < 0 ? -1 : 1;
+  p.contactY = b.y;
   p.swing = 1;
   p.target = p.x * recovery;
   p.depth = 12;

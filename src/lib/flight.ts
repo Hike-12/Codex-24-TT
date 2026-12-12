@@ -31,7 +31,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const direction = roll * 3.2 + across * 3.1;
   // An early or late contact shifts placement within the chosen lane. It
   // must never steer a deliberate left swing right, or vice versa.
-  const timingShift = Math.abs(direction) < 0.15 ? 0.42 : Math.min(0.62, Math.abs(direction) * 0.36);
+  const timingShift = direction === 0 ? 0.42 : Math.min(0.62, Math.abs(direction) * 0.36);
   const target = serving ? direction * 0.9 : direction - line * early * timingShift;
   // Open the face or swing upward to trade forward speed for height.
   // Scale the launch angle with power and distance from the net, leaving

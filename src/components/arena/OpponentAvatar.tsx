@@ -41,9 +41,12 @@ export function PlayerAvatar({ side, firstPerson = false }: { side: Side; firstP
       const speed = clamp(p.vx * side / 6, -1, 1);
       if (g.phase !== "paused") stride += dt * speed * 18;
       const leg = Math.sin(stride) * Math.abs(speed);
-      const swing = Math.sin(p.swing * Math.PI);
+      const stroke = g.lastHit === side ? g.shotName : "";
+      const serve = stroke === "Serve";
+      const swing = Math.sin((stroke === "Smash" ? p.swing ** 1.4 : p.swing) * Math.PI);
+      const contact = stroke ? p.swing ** 5 : 0;
       const lean = firstPerson ? 0 : 0.16 * speed + p.hand * 0.11 * p.swing;
-      const hip = 0.91 + Math.abs(leg) * 0.08 - 0.1 * swing + Math.sin(g.time * 4) * 0.013;
+      const hip = 0.91 + Math.abs(leg) * 0.08 - 0.1 * swing + Math.sin(g.time * 4) * 0.013 + (serve ? 0.1 * contact : 0);
       if (!firstPerson) {
         for (const s of [-1, 1]) {
           const x = s * (0.24 + 0.15 * swing) - leg * 0.19;
@@ -68,12 +71,21 @@ export function PlayerAvatar({ side, firstPerson = false }: { side: Side; firstP
         oval(lean, head + 0.085, -0.29, 0.233, 0.042, 0.177, near ? shorts : white);
         for (const s of [-1, 1]) oval(lean + s * 0.082, head, -0.284, 0.024, 0.037, 0.019, hair);
       }
-      // Follow through across the body, then recover to the ready stance.
+      // Start the strings at contact height, then brush up, cut down or
+      // drive across the body. Reuse the same joints for either baseline.
       const hand = p.hand;
       const narrow = firstPerson ? clamp((1.45 - aspect) / 0.99, 0, 1) : 0;
-      const reach = hand * (0.52 - narrow * 0.29 - swing * (0.78 - 0.35 * narrow));
+      const across = stroke === "Lob" ? 0.27 : stroke === "Slice" ? 0.52 : 0.78;
+      const follow = stroke === "Slice" ? -0.24 : stroke === "Lob" ? 0.76 :
+        stroke === "Topspin" ? 0.58 : stroke === "Smash" || serve ? 0.08 : 0.31;
+      const reach = hand * (0.52 - narrow * 0.29 - swing * across * (1 - 0.45 * narrow));
       const forward = firstPerson ? 0.64 : 0;
-      const gripY = firstPerson ? 0.99 + 0.36 * swing : hip + 0.19 + 0.44 * swing;
+      const angle = hand * (1.1 - narrow * 0.83 - swing * (across * 2.72 - narrow * 0.95) -
+        p.swing * 0.25 - (serve && !firstPerson ? 0.6 * contact : 0));
+      const dx = Math.sin(angle), dy = Math.cos(angle);
+      const height = (firstPerson ? 0.99 : hip + 0.19) + follow * swing;
+      const target = clamp(p.contactY - 0.55 * dy, 0.54, firstPerson ? 1.38 : hip + 1.24);
+      const gripY = height + (target - height) * contact;
       for (const s of [-1, 1]) {
         const racket = s === hand;
         if (firstPerson && !racket) continue;
@@ -84,16 +96,15 @@ export function PlayerAvatar({ side, firstPerson = false }: { side: Side; firstP
         if (firstPerson) {
           link(s * 0.49, 0.74, -0.16, hx, hy, hz, 0.096, skin);
         } else {
-          link(lean + s * 0.25, hip + 0.55, -0.06, elbow, hip + 0.25, -0.15, 0.089, skin);
-          link(lean + s * 0.23, hip + 0.56, -0.06, lean + s * 0.39, hip + 0.42, -0.11, 0.132, shirt);
-          link(elbow, hip + 0.25, -0.15, hx, hy, hz, 0.075, skin);
+          const elbowY = hip + 0.25 + Math.max(0, hy - hip - 0.36) * 0.75;
+          link(lean + s * 0.25, hip + 0.55, -0.06, elbow, elbowY, -0.15, 0.089, skin);
+          link(lean + s * 0.23, hip + 0.56, -0.06, lean + s * 0.39, (elbowY + hip + 0.56) / 2, -0.11, 0.132, shirt);
+          link(elbow, elbowY, -0.15, hx, hy, hz, 0.075, skin);
         }
         oval(hx, hy, hz, 0.087, 0.085, 0.086, skin);
         oval(hx, hy, hz + 0.068, 0.087, 0.072, 0.068, white);
       }
       const x = lean + reach, y = gripY, z = -0.37 - forward - swing * 0.28;
-      const angle = hand * (1.1 - narrow * 0.83 - swing * (2.12 - narrow * 1.3) - p.swing * 0.25);
-      const dx = Math.sin(angle), dy = Math.cos(angle);
       const cx = x + dx * 0.55, cy = y + dy * 0.55;
       link(x, y, z, x + dx * 0.27, y + dy * 0.27, z, 0.038, "#202a40");
       for (const s of [-1, 1]) {

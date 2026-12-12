@@ -35,7 +35,8 @@ export function BallAndEffects({ firstPerson }: { firstPerson: boolean }) {
     const b = g.ball;
     const scale = firstPerson ? Math.min(1, 0.36 + Math.abs(g.playerPaddle.z - b.z) * 0.06) : 1;
     ball.current.scale.setScalar(scale);
-    const ready = firstPerson && g.server === 1 && g.phase === "ready";
+    const ready = firstPerson && g.server === 1 &&
+      (g.phase === "ready" || g.phase === "countdown" || g.phase === "waiting");
     if (ready) ball.current.position.set(g.playerPaddle.x - 0.23 * g.playerPaddle.hand, b.y, g.playerPaddle.z - 0.78);
     else ball.current.position.set(b.x, Math.max(b.y, 0.125 * scale), b.z);
     ball.current.visible = g.phase !== "point" && g.phase !== "over";

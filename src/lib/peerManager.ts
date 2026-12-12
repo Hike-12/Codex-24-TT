@@ -23,6 +23,7 @@ type Session = {
   sendContact?: () => void;
   ready: boolean;
   localReady?: boolean;
+  supportsTiming?: boolean;
   motion?: boolean;
   rtt?: number;
 };
@@ -120,7 +121,9 @@ function encode(packet: Int16Array, sequence: number) {
   const g = gameStateRef.current;
   const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e } = g;
   // Reserve zero for the default window. A negative limit means no reach.
-  const limit = g.reachLimit < 0 ? 255 : Number.isFinite(g.reachLimit) ? 1 + Math.floor(g.reachLimit * 1000) : 0;
+  // Older tabs interpret the entire high byte as part of the sound index.
+  const limit = !sessions.match.supportsTiming ? 0 : g.reachLimit < 0 ? 255 :
+    Number.isFinite(g.reachLimit) ? 1 + Math.floor(g.reachLimit * 1000) : 0;
   const flags = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
     (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6) | (limit << 8);
   const clock = g.phase === "countdown" ? g.startIn : g.eta;
@@ -159,6 +162,7 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: 
   if (!phase || !sound || packet[2]! < 0 || packet[3]! < 0) return lastEffect;
   const now = performance.now();
   interpolateGuest(now);
+  const contact = phase === "rally" && g.rally !== packet[19];
   const snap = !sampleTime || g.phase !== phase;
   const p = g.playerPaddle, q = g.opponentPaddle;
   from.set([g.ball.x, g.ball.y, g.ball.z, q.x, q.z, p.x, p.z]);
@@ -184,6 +188,7 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: 
   g.reachLimit = limit === 255 ? -1 : limit > 0 ? (limit - 1) / 1000 : Infinity;
   g.rally = packet[19]!;
   g.lastHit = g.rally % 2 ? g.server : g.server === 1 ? -1 : 1;
+  if (contact) (g.lastHit === 1 ? p : q).contactY = to[1]!;
   g.shotKmh = (packet[21]! >>> 4) & 255;
   g.shotName = shotNames[(packet[21]! >>> 13) & 7] ?? "";
   g.pending = packet[21]! & 4096 ? "miss" : null;
@@ -196,7 +201,7 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: 
   // The opening countdown travels one way. Only a rally needs the
   // extra return-trip allowance for sending a gesture back to the host.
   const transit = Math.min(160, rtt) * (phase === "countdown" ? 0.5 : 1);
-  guestContactAt = packet[20] === noContact ? Infinity : now + packet[20]! - transit;
+  guestContactAt = packet[20]! > 4000 ? Infinity : now + packet[20]! - transit;
   if (lastEffect !== undefined && lastEffect !== packet[15]) {
     impact(g, sound, packet[16]! / 1000, -packet[17]! / 1000, -packet[18]! / 1000);
   }
@@ -367,6 +372,10 @@ export async function openRoom(
           return;
         }
         if (racket && room) return;
+        if (!racket && !room && action === "timing") {
+          session.supportsTiming = true;
+          return;
+        }
         if (racket && (action === "motion" || action === "touch")) {
           session.motion = action === "motion";
           return;
@@ -408,6 +417,7 @@ export async function openRoom(
             g.phase = "waiting";
           } else if (!room) g.racket = true;
           session.stopStream = startStream(state, disconnected, ping, racket, !!room);
+          if (!racket && room) send("match", "timing");
           status("connected", code);
           if (session.ready) ready();
         };

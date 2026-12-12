@@ -656,6 +656,30 @@ test("a coherent arm sweep steers and braking cannot flip it, with either accele
   }
 });
 
+test("a lateral lead-in supports a sparse 30 Hz phone, without stale or opposite evidence", () => {
+  for (const [age, first, right] of [[33, 6, true], [85, 6, false], [33, -6, false]] as const) {
+    const recorded: Stroke[] = [];
+    const detector = swingDetector(s => recorded.push(s));
+    detector.sample({ ...motion, force: 6, lateral: first }, 0);
+    detector.sample({ ...motion, force: 11, lateral: 11 }, age);
+    detector.flush();
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0]!.across! > 0.4, right);
+  }
+});
+
+test("a small intentional lean and a sideways sweep cannot be redirected by timing", () => {
+  for (const sign of [-1, 1]) {
+    const grip = calibrateGrip(0, 90, 0);
+    const pose = grip(-90 * sign, 78, 90 * sign);
+    assert.ok(pose.roll * sign > 0 && Math.abs(pose.tilt) < 0.01);
+    for (const side of [-1, 1] as const) {
+      const hit = shot({ roll: pose.roll }, side, 0.4, sign * 3);
+      assert.ok(hit.x * sign * side > 0);
+    }
+  }
+});
+
 test("subtle aim survives an early or late return from either side", () => {
   for (const side of [-1, 1] as const) for (const sign of [-1, 1]) {
     for (const timing of [-0.16, 0.47]) for (const lane of [-3, 3]) {
