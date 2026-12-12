@@ -7,6 +7,7 @@ import {
   ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
 import { Lobby, type LobbyState } from "@/components/Lobby";
+import { RacketCamera } from "@/components/RacketCamera";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { armSmash, clamp, gameStateRef, resetMatch, type Difficulty, type Phase } from "@/lib/gameRef";
 import { setSound, unlockAudio } from "@/lib/audio";
@@ -218,6 +219,7 @@ export default function Game() {
             : racket ? <><Smartphone />Phone ready / {difficulty}</>
               : <>VS AI / {difficulty}</>}</div>
         </div>
+        {racket && phase !== "over" && <RacketCamera />}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
         {phase === "ready" && <div className="serve-area">

@@ -54,7 +54,7 @@ export function serve(g: Game) {
   g.netCord = false;
   g.landed = false;
   g.rally = 0;
-  paddle.swing = 1;
+  setSwing(paddle, side, 1);
   paddle.smash = 0;
   impact(g, "paddle", 3.55, x, g.ball.z);
   if (side === 1 && g.role === "solo") planReturn(g);
@@ -70,6 +70,12 @@ export function racketFloor(p: Paddle, side: Side) {
   const blade = 0.12 * Math.hypot(x, y) + 0.026 * Math.abs(z);
   const grip = 0.028 * Math.abs(x) + Math.max(0.282 * y, 0.099 * y) + Math.max(0.013 * z, -0.039 * z);
   return tableSurface + 0.004 + paddleScale * Math.max(blade, grip);
+}
+
+// A hit or network snapshot can change the angle after the last fixed step.
+export function setSwing(p: Paddle, side: Side, swing: number) {
+  p.swing = swing;
+  if (!p.phone) p.y = Math.max(p.y, racketFloor(p, side));
 }
 
 function movePaddle(p: Paddle, side: Side, dt: number, speed: number) {
@@ -119,7 +125,7 @@ function returnShot(g: Game, side: Side, paddle: Paddle) {
   b.vz = -side * speed;
   b.vy = (radius - b.y) / flight + (gravity + b.spin) * flight / 2;
   b.hot = smash;
-  paddle.swing = 1;
+  setSwing(paddle, side, 1);
   paddle.smash = 0;
   g.lastHit = side;
   g.landed = false;

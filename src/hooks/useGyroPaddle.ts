@@ -15,6 +15,8 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
   const active = useRef(false);
   const neutral = useRef<Quaternion | null>(null);
   const motionOnly = useRef(false);
+  const facingCamera = useRef(false);
+  const turningPhone = useRef(false);
   const request = useRef(0);
 
   const disable = useCallback(() => {
@@ -22,11 +24,18 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
     active.current = false;
     neutral.current = null;
     motionOnly.current = false;
+    facingCamera.current = turningPhone.current = false;
     Object.assign(gameStateRef.current.playerPaddle, {
       target: 0, tilt: 0, turn: 0, lean: 0, height: 0, depth: 0, swingSpeed: 0,
     });
     setMode("pointer");
   }, []);
+
+  function faceCamera(action: "show" | "hide" | "lock") {
+    turningPhone.current = action === "show";
+    facingCamera.current = action !== "hide";
+    neutral.current = null;
+  }
 
   async function calibrate() {
     disable();
@@ -70,6 +79,7 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
     const right = new Vector3();
     const toward = new Vector3();
     let lastFlick = -Infinity;
+    let lastReverse = -Infinity;
     let lastMotion = 0;
     let still = 0;
     let leanGesture = false;
@@ -84,11 +94,12 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
       }
       const lateral = leanGesture ? lean : turn;
       // About 15 degrees from the calibrated grip reaches either sideline.
-      paddle.target = clamp(lateral * (onSwing ? 3.2 : 2.4) + offset.x + velocity.x * 0.045, -0.82, 0.82);
+      const direction = facingCamera.current ? -1 : 1;
+      paddle.target = clamp(direction * lateral * (onSwing ? 3.2 : 2.4) + offset.x + velocity.x * 0.045, -0.82, 0.82);
       paddle.tilt = clamp(vertical / 0.46, -1, 1);
       if (!onSwing) return;
       paddle.turn = clamp(turn, -1, 1);
-      paddle.lean = clamp(lean, -1, 1);
+      paddle.lean = clamp(direction * lean, -1, 1);
       paddle.height = clamp(vertical * 0.38 + offset.y, -0.11, 0.24);
       paddle.depth = clamp(vertical * 0.24 + offset.z + velocity.z * 0.025, -0.23, 0.16);
       paddle.swingSpeed = clamp(-velocity.z, -3, 3);
@@ -117,6 +128,7 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
         toward.crossVectors(right, initialUp);
         if (toward.lengthSq() < 0.01) toward.set(0, 0, 1);
         toward.normalize();
+        if (facingCamera.current) toward.negate();
         right.crossVectors(initialUp, toward).normalize();
         setMode("gyro");
       }
@@ -178,12 +190,17 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
         offset.z = clamp(offset.z + velocity.z * dt * 1.6, -0.23, 0.16);
         updatePaddle();
       }
-      const forward = acceleration.z <= (onSwing ? -4 : -6);
+      const forward = acceleration.z <= (onSwing ? -4 : -6) && velocity.z <= 0;
       const reverse = velocity.z > 0.65 || Math.abs(velocity.x) > 0.95;
-      if ((!forward && !reverse) || event.timeStamp - lastFlick < 240) return;
-      lastFlick = event.timeStamp;
-      if (onSwing) onSwing(!forward);
-      else armSmash();
+      if (turningPhone.current || event.timeStamp - lastFlick < 240) return;
+      if (forward) {
+        lastFlick = event.timeStamp;
+        (onSwing ?? armSmash)();
+      } else if (reverse && event.timeStamp - lastReverse > 240) {
+        // A backswing must not suppress the forward stroke that follows it.
+        lastReverse = event.timeStamp;
+        onSwing?.(true);
+      }
     }
     window.addEventListener("deviceorientation", orient);
     window.addEventListener("devicemotion", move);
@@ -194,5 +211,5 @@ export function useGyroPaddle(onSwing?: (reverse?: boolean) => void) {
     };
   }, [onSwing]);
 
-  return { mode, calibrate, disable, active };
+  return { mode, calibrate, disable, active, faceCamera };
 }

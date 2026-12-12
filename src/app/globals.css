@@ -107,6 +107,27 @@ nav button[aria-pressed="true"]::after {
 .pair-qr { width: 196px; height: 196px; margin: auto; border-radius: 6px }
 .secondary.touch-pad { min-height: min(32dvh, 240px); touch-action: none }
 .overlay:has(.swing) { touch-action: manipulation }
+.marker-screen {
+  background: #000;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  padding: var(--safe-top) 12px var(--safe-bottom);
+  text-align: center;
+  touch-action: manipulation;
+  font-size: 14px;
+}
+.marker-screen .marker { flex-direction: column; gap: min(12vw, 5dvh); width: 100%; background: #000; transform: none }
+.marker span { width: min(76vw, 31dvh); aspect-ratio: 1; clip-path: circle(50%); background: #00ebff }
+.marker span + span { background: #ff00dc }
+.camera-controls { position: absolute; top: var(--safe-top); right: 3vw; max-width: 240px; text-align: right; font-size: 14px }
+.camera-controls button { background: #09090bd9; border: var(--border); font-weight: 500; gap: 7px; margin-left: 6px }
+.camera-controls button[aria-pressed=true] { color: var(--accent) }
+.camera-controls svg { width: 16px; height: 16px }
+.camera-controls p { margin-top: 6px; text-shadow: 0 1px 5px black }
+@media (max-width: 740px) and (orientation: portrait) {
+  .camera-controls { top: calc(var(--safe-top) + 110px); right: 12px }
+}
 .racket-form input { text-align: center; letter-spacing: .2em; border: var(--border); background: #17171a }
 fieldset { border: 0; min-width: 0 }
 legend, label { display: block; margin-bottom: 12px }
