@@ -4,6 +4,7 @@ import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, shotShape, step } from "../src/lib/flight";
 import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, canSwing, startCountdown, strike, swingGuide, tempo } from "../src/lib/physics";
+import { examples, traceStroke } from "../src/lib/practice";
 import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
 const motion = { pitchRate: 0, turnRate: 0, bankRate: 0, force: 0, vertical: 0, lateral: 0, roll: 0, tilt: 0 };
@@ -743,7 +744,8 @@ test("the right-side timer opens on the same frame as contact and disappears on 
       const early = window.early * (power >= 0.8 ? 0.88 : 1);
       const guide = swingGuide(g)!;
       assert.ok(!guide.open && Math.abs(guide.seconds - (g.eta - early)) < 0.001);
-      assert.equal(guide.windowMs, Math.round((early + window.late) * 1000));
+      assert.equal(guide.windowMs, Math.round((early + g.reachLimit) * 1000));
+      assert.ok(g.reachLimit <= window.late);
       for (let i = 0; i < 500 && !canSwing(g); i++) {
         assert.equal(swingGuide(g)?.open, false);
         advance(g, step);
@@ -760,4 +762,59 @@ test("the right-side timer opens on the same frame as contact and disappears on 
     strike(g, -1, { ...neutral, roll: 1, across: 1 });
     assert.equal(swingGuide(g), null);
   }
+});
+
+test("Motion previews use the actual flight and leave the match untouched", () => {
+  const g = gameStateRef.current;
+  const before = { ...g.ball };
+  for (const { speed } of Object.values(tempo)) {
+    for (const [name, example] of Object.entries(examples)) {
+      for (const lane of [-1, 0, 1]) {
+        const input = { ...example, roll: lane * 0.8 };
+        const trace = traceStroke(input, speed);
+        assert.equal(trace.name, name);
+        assert.equal(trace.lane, lane);
+        assert.equal(trace.result, "bounce", name + " at " + speed);
+        const ball = { ...g.ball, x: 0, y: 1, z: 11.5 };
+        hitBall(ball, 1, input, 0.075, false, speed);
+        assert.equal(trace.kmh, Math.round(Math.hypot(ball.vx, ball.vy, ball.vz) * 3.6));
+        for (let i = 0; i < 960 && !fly(ball, step, -1); i++) {}
+        const { x, y, z } = ball;
+        assert.deepEqual(trace.path[trace.path.length - 1], { x, y, z });
+      }
+    }
+  }
+  assert.equal(traceStroke({ ...neutral, power: 1 }, 1).result, "Long");
+  assert.equal(traceStroke({ ...neutral, roll: -1, across: -1 }, 1).result, "Wide");
+  assert.deepEqual(g.ball, before);
+});
+
+test("late green-cue phone swings can still reach the ball after capture and transmission", () => {
+  const g = gameStateRef.current;
+  const delay = 0.055;
+  let reachLimited = 0;
+  for (const difficulty of ["rookie", "club", "pro", "elite", "online"] as const) {
+    g.role = difficulty === "online" ? "host" : "solo";
+    g.difficulty = difficulty === "online" ? "club" : difficulty;
+    for (const [name, shot] of Object.entries(examples)) for (const roll of [-0.7, 0, 0.7]) {
+      for (const power of [0.28, 0.65, 0.94]) {
+        resetMatch();
+        g.server = -1;
+        strike(g, -1, { ...neutral, power, roll });
+        const guide = swingGuide(g, delay)!;
+        if (g.reachLimit < tempo[difficulty].late) reachLimited++;
+        assert.equal(guide.windowMs, swingGuide(g)!.windowMs - 55);
+        const cueTime = guide.seconds + 0.9 * guide.windowMs / 1000;
+        for (let time = 0; time < cueTime; time += step) advance(g, step);
+        assert.equal(swingGuide(g, delay)?.open, true);
+        for (let time = 0; time < delay; time += step) advance(g, step);
+        assert.ok(canSwing(g), difficulty + " / " + name);
+        strike(g, 1, shot);
+        for (let n = 0; n < 120 && g.rally === 1; n++) advance(g, step);
+        assert.equal(g.rally, 2, difficulty + " / " + name);
+        assert.equal(g.myShot, name);
+      }
+    }
+  }
+  assert.ok(reachLimited > 0);
 });

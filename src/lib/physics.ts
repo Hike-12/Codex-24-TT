@@ -36,23 +36,29 @@ function opensIn(g: Game) {
 }
 
 export function canSwing(g: Game) {
-  return g.phase === "rally" && !g.pending && opensIn(g) <= 0 && g.eta >= -matchTempo(g).late;
+  return g.phase === "rally" && !g.pending && opensIn(g) <= 0 &&
+    g.eta >= -Math.min(matchTempo(g).late, g.reachLimit);
 }
 
 // The helper and contact adjudication share all timing rules, including
 // recovery, the shorter smash window and the guest's corrected ETA.
-export function swingGuide(g: Game) {
+export function swingGuide(g: Game, inputDelay = 0) {
   if (g.phase !== "rally" || g.lastHit !== -1 || g.pending || !Number.isFinite(g.eta)) return null;
-  const { early, late } = matchTempo(g);
-  const remaining = g.eta + late;
+  const { early, late: maxLate } = matchTempo(g);
+  const late = Math.min(maxLate, g.reachLimit);
+  // A tap can be sent immediately. A motion swing needs time to capture
+  // its peak. Show only the interval that is safe for both methods.
+  const remaining = g.eta + late - inputDelay;
   const until = opensIn(g);
   if (remaining <= 0 || remaining <= until) return null;
   const open = until <= 0;
-  const window = early * (g.ball.hot ? 0.88 : 1) + late;
+  const window = early * (g.ball.hot ? 0.88 : 1) + late - inputDelay;
   return {
     open,
     seconds: open ? remaining : until,
-    windowMs: Math.round((open ? window : remaining - until) * 1000),
+    // A 240 Hz tick can land exactly on a half millisecond. Keep the
+    // displayed window stable through floating-point ETA subtraction.
+    windowMs: Math.round((open ? window : remaining - until) * 1000 + 1e-7),
   };
 }
 
@@ -116,13 +122,17 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     shot = { ...shot, roll: aim * side / 3.2, tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
-  const { speed, recovery } = matchTempo(g);
-  hitBall(b, side, shot, timing, serving, speed);
+  const { speed, recovery, late, sprint } = matchTempo(g);
+  g.shotName = hitBall(b, side, shot, timing, serving, speed);
   g.shotKmh = Math.round(Math.hypot(b.vx, b.vy, b.vz) * 3.6);
-  if (side === 1) g.myKmh = g.shotKmh;
+  if (side === 1) {
+    g.myKmh = g.shotKmh;
+    g.myShot = g.shotName;
+  }
   const incoming = intercept(b, opposite(side), serving, speed);
   // A fault or let has no upcoming racket contact.
   g.eta = incoming?.time ?? Infinity;
+  g.reachLimit = Infinity;
   g.call = "";
   g.landed = false;
   g.lastHit = side;
@@ -139,6 +149,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     receiver.target = incoming.x + side * receiver.hand * 0.79;
     receiver.depth = incoming.depth + 0.43;
     if (g.role === "solo" && side === 1) planReturn(g);
+    else if (!demo) g.reachLimit = returnDeadline(incoming, receiver, opposite(side), late, sprint);
   }
   impact(g, "paddle", b.hot ? 2 : 1, b.x, b.z);
   if (!demo) g.onHit?.(side, b.hot ? 2 : 1);
@@ -155,6 +166,26 @@ function footwork(p: Player, side: Side, dt: number, wait: boolean, maxSpeed: nu
   p.z += vz * scale * dt;
 }
 
+function inReach(b: Game["ball"], p: Player, side: Side) {
+  return b.y <= 2.35 && Math.hypot(b.x - p.x, b.z - p.z + side * 0.43) <= 1.56;
+}
+
+// The nominal late allowance can outlast the racket's physical reach.
+// Predict the runner once per return, then follow the incoming ball for
+// just the extra frames where a late swing could still make contact.
+function returnDeadline(incoming: NonNullable<ReturnType<typeof intercept>>, receiver: Player, side: Side, late: number, sprint: number) {
+  const runner = { ...receiver };
+  const ticks = Math.round(incoming.time / step);
+  for (let i = 0; i < ticks; i++) footwork(runner, side, step, false, sprint);
+  const b = incoming.ball;
+  for (let i = 0; i * step <= late; i++) {
+    footwork(runner, side, step, false, sprint);
+    if (!inReach(b, runner, side)) return i ? (i - 1) * step : -1;
+    if (fly(b, step, side)) return i * step;
+  }
+  return late;
+}
+
 function rally(g: Game) {
   const side = opposite(g.lastHit), b = g.ball;
   const p = player(g, side);
@@ -162,8 +193,7 @@ function rally(g: Game) {
   if (g.landed && g.eta <= 0) {
     if (g.pending === "miss") return point(g, g.lastHit, "Missed");
     const botReturns = automatic && (g.role === "demo" || !g.botMiss);
-    const reach = Math.hypot(b.x - p.x, b.z - p.z + side * 0.43);
-    if (g.role !== "demo" && (g.pending || botReturns) && (reach > 1.56 || b.y > 2.35)) {
+    if (g.role !== "demo" && (g.pending || botReturns) && !inReach(b, p, side)) {
       p.swing = 1;
       return point(g, g.lastHit, "Missed");
     }
@@ -177,6 +207,7 @@ function rally(g: Game) {
   }
   if (g.eta < -matchTempo(g).late) return point(g, g.lastHit);
   g.eta -= step;
+  if (Math.abs(g.eta) < 1e-8) g.eta = 0;
   const clipped = b.tape;
   const event = fly(b, step, side, g.rally === 1 && !g.landed);
   if (!clipped && b.tape) impact(g, "net", 1, b.x, 0);

@@ -1,13 +1,14 @@
 import { useRef, useState } from "react";
 import {
-  ArrowRight, Bot, Check, CircleHelp, Copy, Link2, LoaderCircle,
+  Activity, ArrowRight, Bot, Check, CircleHelp, Copy, Link2, LoaderCircle,
   Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
 } from "lucide-react";
 import { botLevels } from "@/lib/aiBot";
 import type { Difficulty } from "@/lib/gameRef";
 import { tempo } from "@/lib/physics";
+import { MotionPanel } from "./MotionPanel";
 
-export type LobbyState = "ai" | "online" | "creating" | "joining" | "waiting" | "failed" | "closed";
+export type LobbyState = "ai" | "online" | "motion" | "creating" | "joining" | "waiting" | "failed" | "closed";
 
 type Props = {
   state: LobbyState;
@@ -17,7 +18,7 @@ type Props = {
   pair: () => void;
   racket: boolean;
   connect: (room: string | null) => void;
-  switchMode: (tab: "ai" | "online") => void;
+  switchMode: (tab: "ai" | "online" | "motion") => void;
   roomCode: string;
 };
 
@@ -56,11 +57,16 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
       <section className="card modes" aria-label="Match setup">
         <nav aria-label="Match mode">
           <button aria-pressed={state === "ai"} onClick={() => switchMode("ai")}><Bot />VS AI</button>
-          <button aria-pressed={state !== "ai"} onClick={() => {
-            if (state === "ai") switchMode("online");
+          <button aria-pressed={state !== "ai" && state !== "motion"} onClick={() => {
+            if (state === "ai" || state === "motion") switchMode("online");
           }}><Users />1V1 ONLINE / LAN</button>
+          <button aria-pressed={state === "motion"} onClick={() => {
+            if (state !== "motion") switchMode("motion");
+          }}><Activity />Motion</button>
         </nav>
-        {state === "ai" ? (
+        {state === "motion" ? (
+          <MotionPanel pair={pair} paired={racket} speed={speed} />
+        ) : state === "ai" ? (
           <div className="settings">
             <fieldset>
               <legend>Difficulty</legend>
@@ -143,14 +149,14 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
           <ol>
             <li>Keep the court open on your laptop or desktop. Scan its pairing QR code with your phone.</li>
             <li>Hold your phone in your ready position, tap <strong>Pair with laptop</strong>, and allow motion access if prompted.</li>
-            <li>Tap the phone to serve. Your player runs automatically. Swing as the ball reaches you.</li>
+            <li>Wait for the three-second countdown. Tap or swing to serve. Your player runs to the ball.</li>
           </ol>
           {canPair && <button className="primary" onClick={() => { help.current?.close(); pair(); }}>
             Pair my phone<ArrowRight aria-hidden="true" />
           </button>}
         </section>
-        <p><strong>Shape your shot.</strong> Roll your wrist to aim, swing up for a lob, and swing faster for more pace. Raise Sensitivity for smaller flicks. Tap Recenter if your grip shifts.</p>
-        <p><strong>Swing time.</strong> Swing when the cue appears. Higher levels give you less time to return the ball, and smashes shorten that window further.</p>
+        <p><strong>Shape your shot.</strong> Sweep left or right to aim. Try the Motion tab to see your swing before a match. Raise Sensitivity for smaller flicks. Tap Recenter if your grip shifts.</p>
+        <p><strong>Swing time.</strong> The timer on the right counts down to your return. Swing when it turns lime. The time left to hit is shorter against a smash.</p>
         <p><strong>Mouse and touch.</strong> Click or tap either side of the court to aim, or press Space for a power shot. On a paired phone, swipe to aim or tap to smash.</p>
         <p><strong>Scoring.</strong> Either service box counts. Two faults lose the point. Reach 7 and lead by 2 to win.</p>
       </dialog>

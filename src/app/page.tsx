@@ -47,13 +47,13 @@ export default function Game() {
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
   const rtt = useRef<number | null>(null);
-  const [kmh, setKmh] = useState(0);
+  const [{ kmh, shot }, setShotHud] = useState({ kmh: 0, shot: "" });
   const syncPhase = useCallback(() => {
     setPhase(gameStateRef.current.phase);
-    setKmh(gameStateRef.current.myKmh);
+    setShotHud({ kmh: gameStateRef.current.myKmh, shot: gameStateRef.current.myShot });
   }, []);
 
-  function back(tab: "ai" | "online") {
+  function back(tab: "ai" | "online" | "motion") {
     disableGyro();
     setPairError("");
     leaveRoom();
@@ -126,7 +126,7 @@ export default function Game() {
     void openRoom(room, (status, code) => {
       if (status === "connected") {
         setPhase("waiting");
-        setKmh(0);
+        setShotHud({ kmh: 0, shot: "" });
         if (gameStateRef.current.racket) {
           markReady();
           setScreen("match");
@@ -253,10 +253,11 @@ export default function Game() {
             <button className="icon" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>
             {camera}
           </div>}
-        {(phase === "countdown" || phase === "rally") && <MatchClock phase={phase} />}
+        {(phase === "countdown" || phase === "rally") && <MatchClock localMotion={gyro.mode === "gyro"} />}
         {kmh > 0 && phase !== "over" && phase !== "paused" &&
           <output className="shot-meter" aria-label="Your last shot speed">
             <Gauge aria-hidden="true" /><b>{kmh}</b> km/h
+            {shot && <strong>{shot}</strong>}
             <span style={{ width: Math.min(100, kmh / 2.1) + "%" }} />
           </output>}
         {phase === "point" && <p className="point" role="status">

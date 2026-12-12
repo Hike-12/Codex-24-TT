@@ -4,6 +4,8 @@ export type Phase = "waiting" | "countdown" | "ready" | "rally" | "point" | "ove
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
 export type Stroke = { hand: Side; power: number; roll: number; tilt: number; across?: number; lift?: number };
+export const shotNames = ["", "Serve", "Drive", "Topspin", "Slice", "Lob", "Smash"] as const;
+export type ShotName = Exclude<typeof shotNames[number], "" | "Serve">;
 export const calls = ["", "Net", "Wide", "Long", "Short", "Missed", "Let"] as const;
 export type Call = typeof calls[number];
 export const views = ["Baseline", "High court", "First person"] as const;
@@ -25,10 +27,11 @@ function match() {
     phase: "ready" as Phase, resume: "ready" as Phase,
     role: "solo" as Role, difficulty: "club" as Difficulty, racket: false, phoneStandby: false,
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
+    onPractice: undefined as ((shot: Stroke) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, startIn: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
-    landed: false, rally: 0, eta: 0, secondServe: false, call: "" as Call,
-    shotKmh: 0, myKmh: 0,
+    landed: false, rally: 0, eta: 0, reachLimit: Infinity, secondServe: false, call: "" as Call,
+    shotKmh: 0, myKmh: 0, shotName: "" as typeof shotNames[number], myShot: "" as typeof shotNames[number],
     pending: null as (Stroke & { timing: number }) | "miss" | null,
     ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false },
     playerPaddle: player(1), opponentPaddle: player(-1),

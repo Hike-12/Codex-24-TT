@@ -1,4 +1,4 @@
-import { clamp, halfLength, halfWidth, radius, serviceLine, type Call, type Game, type Side, type Stroke } from "./gameRef";
+import { clamp, halfLength, halfWidth, radius, serviceLine, type Call, type Game, type ShotName, type Side, type Stroke } from "./gameRef";
 
 type Ball = Game["ball"];
 export const step = 1 / 240;
@@ -17,7 +17,7 @@ export function shotShape({ power, tilt, lift = 0 }: Stroke) {
   const cut = clamp((-lift - 0.08) * 2.5, 0, 1);
   const lob = clamp(Math.max(0, -tilt) + Math.max(0, rise - 0.22) * 1.35 - Math.max(0, tilt) * 0.85, 0, 1) * (1 - cut);
   const brush = Math.min(1, rise * 3) * (1 - lob);
-  const name = lob >= 0.42 ? "Lob" : cut >= 0.8 ? "Slice" : brush >= 0.4 ? "Topspin" :
+  const name: ShotName = lob >= 0.42 ? "Lob" : cut >= 0.8 ? "Slice" : brush >= 0.4 ? "Topspin" :
     power >= 0.8 ? "Smash" : "Drive";
   return { lob, cut, brush, name };
 }
@@ -36,7 +36,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   // Open the face or swing upward to trade forward speed for height.
   // Scale the launch angle with power and distance from the net, leaving
   // the actual landing point entirely to gravity, spin and drag.
-  const { lob, cut, brush } = shotShape(shot);
+  const { lob, cut, brush, name } = shotShape(shot);
   const approach = clamp(11.5 - side * b.z, -1.7, 6);
   const soft = 1 - power;
   const driveSpeed = 14 + (28 - 16 * cut) * power - 0.7 * approach;
@@ -77,6 +77,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const lateral = clamp((target - lane - side * carry.drift) / Math.max(1, carry.distance), -0.75, 0.75);
   b.vx = side * flat * lateral;
   b.vz = -side * flat * Math.sqrt(1 - lateral * lateral);
+  return serving ? "Serve" : name;
 }
 
 function forwardCarry(ball: Ball, receiver: Side, flat: number) {
@@ -164,7 +165,7 @@ export function intercept(ball: Ball, receiver: Side, serving = false, speedFact
     const rise = (time - bounceTime) * speedFactor;
     if (bounceTime && rise >= 0.145 &&
         (b.z * receiver >= 11.6 || rise >= 0.32 || b.y > 1.3)) {
-      return { time, x: b.x, depth: b.z * receiver };
+      return { time, x: b.x, depth: b.z * receiver, ball: b };
     }
   }
   return null;

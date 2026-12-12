@@ -1,6 +1,7 @@
 import type { DataConnection, Peer } from "peerjs";
-import { calls, clamp, gameStateRef, resetMatch, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
+import { calls, clamp, gameStateRef, resetMatch, shotNames, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
 import { impact, startCountdown, strike } from "./physics";
+import { peakWindowMs } from "./swing";
 
 const interval = 1000 / 45;
 const phases: Phase[] = ["ready", "rally", "point", "over", "paused", "waiting", "countdown"];
@@ -22,6 +23,8 @@ type Session = {
   sendContact?: () => void;
   ready: boolean;
   localReady?: boolean;
+  motion?: boolean;
+  rtt?: number;
 };
 
 const sessions: Record<Mode, Session> = { match: { ready: false }, racket: { ready: false } };
@@ -38,12 +41,22 @@ function startWhenReady() {
   if (g.role === "solo" || (g.role === "host" && match.localReady && match.ready)) startCountdown(g);
 }
 
-export function markReady(mode: Mode = "match") {
+export function markReady(mode: Mode = "match", motion = false) {
+  if (mode === "racket") send("racket", motion ? "motion" : "touch");
   send(mode, "ready");
   if (mode === "match") {
     sessions.match.localReady = true;
     startWhenReady();
   }
+}
+
+// Leave enough time for a swing started on the cue to reach the simulation.
+// The guest's separate match round trip is already reflected in g.eta.
+export function inputDelay(localMotion: boolean) {
+  const g = gameStateRef.current;
+  if (!g.racket || g.phoneStandby) return localMotion ? peakWindowMs / 1000 : 0;
+  const phone = sessions.racket;
+  return ((phone.motion ? peakWindowMs : 0) + Math.min(80, (phone.rtt ?? 0) / 2)) / 1000;
 }
 
 export const tapShot: Stroke = { hand: 1, power: 0.9, roll: 0, tilt: 0 };
@@ -58,7 +71,8 @@ export function pauseFromRacket() {
 
 export function playStroke(shot: Stroke = tapShot) {
   const g = gameStateRef.current;
-  if (g.role === "demo" || (g.phase !== "ready" && g.phase !== "rally") ||
+  if (g.role === "demo") return g.onPractice?.(shot);
+  if ((g.phase !== "ready" && g.phase !== "rally") ||
       (g.role !== "solo" && !sessions.match.ready)) return;
   if (g.role === "guest") send("match", shot);
   else strike(g, 1, shot);
@@ -105,16 +119,18 @@ const noContact = 32767;
 function encode(packet: Int16Array, sequence: number) {
   const g = gameStateRef.current;
   const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e } = g;
+  // Reserve zero for the default window. A negative limit means no reach.
+  const limit = g.reachLimit < 0 ? 255 : Number.isFinite(g.reachLimit) ? 1 + Math.floor(g.reachLimit * 1000) : 0;
   const flags = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
-    (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6);
+    (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6) | (limit << 8);
   const clock = g.phase === "countdown" ? g.startIn : g.eta;
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
     p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
     p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
-    // Bits 0–3 hold the call and serve attempt, 4–11 the speed, 12 a missed swing.
+    // Bits 0–3 hold the call and serve attempt, 4–11 speed, 12 a miss, 13–15 shot type.
     g.rally, Number.isFinite(clock) && !g.pending ? Math.round(clock * 1000) : noContact,
     calls.indexOf(g.call) | (g.secondServe ? 8 : 0) |
-    (g.shotKmh << 4) | (g.pending === "miss" ? 4096 : 0)]);
+    (g.shotKmh << 4) | (g.pending === "miss" ? 4096 : 0) | (shotNames.indexOf(g.shotName) << 13)]);
 }
 
 const from = new Float32Array(7), to = new Float32Array(7);
@@ -139,7 +155,7 @@ export function interpolateGuest(now: number) {
 function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: number) {
   const g = gameStateRef.current;
   const flags = packet[1]!;
-  const phase = phases[flags & 7], sound = sounds[flags >> 6];
+  const phase = phases[flags & 7], sound = sounds[(flags >>> 6) & 3];
   if (!phase || !sound || packet[2]! < 0 || packet[3]! < 0) return lastEffect;
   const now = performance.now();
   interpolateGuest(now);
@@ -164,11 +180,17 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: 
   g.server = flags & 8 ? -1 : 1;
   g.winner = flags & 16 ? -1 : 1;
   g.ball.hot = !!(flags & 32);
+  const limit = (flags >>> 8) & 255;
+  g.reachLimit = limit === 255 ? -1 : limit > 0 ? (limit - 1) / 1000 : Infinity;
   g.rally = packet[19]!;
   g.lastHit = g.rally % 2 ? g.server : g.server === 1 ? -1 : 1;
   g.shotKmh = (packet[21]! >>> 4) & 255;
+  g.shotName = shotNames[(packet[21]! >>> 13) & 7] ?? "";
   g.pending = packet[21]! & 4096 ? "miss" : null;
-  if (!g.rally || (phase === "rally" && g.lastHit === 1)) g.myKmh = g.shotKmh;
+  if (!g.rally || (phase === "rally" && g.lastHit === 1)) {
+    g.myKmh = g.shotKmh;
+    g.myShot = g.shotName;
+  }
   // Allow for the snapshot travelling out and the stroke travelling back.
   // This only advances the guest's cue. The host still judges both swings.
   // The opening countdown travels one way. Only a rally needs the
@@ -204,6 +226,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
       } else if (message[0] === 2 && message[1] === nonce) {
         const ms = Math.round(performance.now() - pingAt);
         rtt = rtt ? 0.75 * rtt + 0.25 * ms : ms;
+        if (racket) sessions.racket.rtt = rtt;
         ping(ms);
       }
       return;
@@ -344,6 +367,10 @@ export async function openRoom(
           return;
         }
         if (racket && room) return;
+        if (racket && (action === "motion" || action === "touch")) {
+          session.motion = action === "motion";
+          return;
+        }
         if (action === "ready" && !session.ready) {
           session.ready = true;
           if (!racket) startWhenReady();

@@ -22,7 +22,7 @@ export default function Racket() {
   }, []);
 
   useEffect(() => {
-    if (status === "connected" && (mode === "gyro" || touch)) markReady("racket");
+    if (status === "connected" && (mode === "gyro" || touch)) markReady("racket", mode === "gyro");
   }, [status, mode, touch]);
 
   useEffect(() => {
@@ -84,7 +84,7 @@ export default function Racket() {
         <Smartphone className="reticle" />
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
-          <p role="status">{mode === "gyro" ? "Swing or flick to hit. Swing left or right to aim, or roll your wrist." :
+          <p role="status">{mode === "gyro" ? "Hold the screen toward you. Sweep left or right to aim. Recenter if you change your grip." :
             touch ? "Swipe left or right to aim, up for a lob or down for a low shot." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"

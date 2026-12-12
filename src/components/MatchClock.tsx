@@ -1,25 +1,26 @@
 import { useEffect, useState } from "react";
 import { gameStateRef } from "@/lib/gameRef";
+import { inputDelay } from "@/lib/peerManager";
 import { swingGuide } from "@/lib/physics";
 
 // Keep clock updates local to the readout. The simulation owns the time,
 // so a paused match or a late network update can't leave a timer running.
-function readClock() {
+function readClock(localMotion: boolean) {
   const g = gameStateRef.current;
   if (g.phase === "countdown") return Math.max(1, Math.ceil(g.startIn - 1e-6));
-  const guide = swingGuide(g);
+  const guide = swingGuide(g, inputDelay(localMotion));
   if (!guide) return null;
   return { ...guide, seconds: Math.ceil(guide.seconds * 50) / 50 };
 }
 
-export function MatchClock({ phase }: { phase: "countdown" | "rally" }) {
-  const [clock, setClock] = useState(readClock);
+export function MatchClock({ localMotion }: { localMotion: boolean }) {
+  const [clock, setClock] = useState(() => readClock(localMotion));
   useEffect(() => {
     let frame: number;
-    let last = readClock();
+    let last = readClock(localMotion);
     setClock(last);
     function tick() {
-      const next = readClock();
+      const next = readClock(localMotion);
       if (last !== next && (!last || !next || typeof last === "number" || typeof next === "number" ||
         last.open !== next.open || last.seconds !== next.seconds || last.windowMs !== next.windowMs)) {
         setClock(next);
@@ -29,7 +30,7 @@ export function MatchClock({ phase }: { phase: "countdown" | "rally" }) {
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [phase]);
+  }, [localMotion]);
 
   if (clock === null) return null;
   if (typeof clock === "number") return (
