@@ -1,0 +1,107 @@
+import { useRef, useState } from "react";
+import {
+  ArrowRight, Bot, Check, CircleHelp, Copy, Gamepad2, Link2, LoaderCircle, MousePointer2,
+  Plus, SignalHigh, SignalLow, SignalMedium, Smartphone, Users, X,
+} from "lucide-react";
+import type { Difficulty } from "@/lib/gameRef";
+
+export type LobbyState = "ai" | "online" | "creating" | "joining" | "waiting" | "failed" | "closed";
+
+type Props = {
+  state: LobbyState;
+  difficulty: Difficulty;
+  setDifficulty: (level: Difficulty) => void;
+  start: () => void;
+  connect: (room: string | null) => void;
+  switchMode: (tab: "ai" | "online") => void;
+  roomCode: string;
+};
+
+const levels = [
+  { value: "rookie", label: "Rookie", Icon: SignalLow },
+  { value: "club", label: "Club", Icon: SignalMedium },
+  { value: "pro", label: "Pro", Icon: SignalHigh },
+] as const;
+
+export function Lobby({ state, difficulty, setDifficulty, start, connect, switchMode, roomCode }: Props) {
+  const [code, setCode] = useState("");
+  const [copy, setCopy] = useState<"copied" | "manual" | null>(null);
+  const help = useRef<HTMLDialogElement>(null);
+  const link = roomCode ? location.origin + "/?room=" + roomCode : "";
+  const busy = state === "creating" || state === "joining";
+  return (
+    <div className="lobby">
+      <div className="brand">
+        <h1><span aria-hidden="true"><i /><i /><i /></span>SPIN</h1>
+        <span className="sport">Table Tennis</span>
+      </div>
+      <section className="card modes" aria-label="Match setup">
+        <nav aria-label="Match mode">
+          <button aria-pressed={state === "ai"} onClick={() => switchMode("ai")}><Bot />VS AI</button>
+          <button aria-pressed={state !== "ai"} onClick={() => {
+            if (state === "ai") switchMode("online");
+          }}><Users />1V1 ONLINE / LAN</button>
+        </nav>
+        {state === "ai" ? (
+          <div className="settings">
+            <fieldset>
+              <legend>Difficulty</legend>
+              <div className="levels">
+                {levels.map(({ value, label, Icon }) => (
+                  <button key={value} aria-pressed={difficulty === value} onClick={() => setDifficulty(value)}>
+                    <Icon aria-hidden="true" />{label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <button className="primary" onClick={start}>Start match<ArrowRight /></button>
+          </div>
+        ) : state === "waiting" ? (
+          <div className="settings waiting">
+            <p className="eyebrow">Room code</p>
+            <output>SPIN-{roomCode}</output>
+            <p role="status"><LoaderCircle className="spin" />Waiting for opponent</p>
+            <button className="primary" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(link);
+                setCopy("copied");
+              } catch { setCopy("manual"); }
+            }}>{copy === "copied" ? <><Check />Link copied</> : <><Copy />Copy invite link</>}</button>
+            {copy === "manual" && <input readOnly aria-label="Invite link" value={link} onFocus={e => e.target.select()} />}
+            <button className="text-button" onClick={() => switchMode("online")}>Cancel room</button>
+          </div>
+        ) : busy ? (
+          <div className="settings waiting">
+            <p role="status"><LoaderCircle className="spin" />{state === "joining" ? "Joining room" : "Creating room"}</p>
+            <button className="secondary" onClick={() => switchMode("online")}>Cancel</button>
+          </div>
+        ) : (
+          <div className="settings online">
+            {state === "failed" && <p role="alert">Couldn’t connect. Check the room code or create a new room.</p>}
+            {state === "closed" && <p role="status">Your opponent disconnected.</p>}
+            <button className="primary" onClick={() => { setCopy(null); connect(null); }}><Plus />Create room</button>
+            <form onSubmit={event => { event.preventDefault(); if (code.length === 4) connect(code); }}>
+              <label htmlFor="code">Room code</label>
+              <div className="code-row">
+                <div className="code-field"><Link2 /><input id="code" autoComplete="off" autoCapitalize="characters"
+                  spellCheck={false} placeholder="XXXX" value={code}
+                  onChange={event => setCode(event.target.value.toUpperCase().replace(/^.*(?:ROOM=|SPIN-)/, "").replace(/[^A-Z0-9]/g, "").slice(0, 4))} />
+                </div>
+                <button className="secondary" disabled={code.length !== 4}>Join room<ArrowRight /></button>
+              </div>
+            </form>
+          </div>
+        )}
+      </section>
+      <button className="help text-button" onClick={() => help.current?.showModal()}><CircleHelp />How to play</button>
+      <dialog ref={help} className="card" aria-labelledby="help-heading">
+        <button className="icon close" aria-label="Close" onClick={() => help.current?.close()}><X /></button>
+        <h2 id="help-heading">How to play</h2>
+        <p><Smartphone />Calibrate in a comfortable position. Tilt sideways to aim and forward or back to change spin.</p>
+        <p><MousePointer2 />Drag or move your mouse to aim. Move up for topspin and down for backspin.</p>
+        <p><Gamepad2 />Flick forward, tap or click just before contact to smash. The first player to 11 wins by two.</p>
+        <button className="primary" onClick={() => help.current?.close()}>Got it</button>
+      </dialog>
+    </div>
+  );
+}

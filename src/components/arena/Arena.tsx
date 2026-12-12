@@ -10,9 +10,9 @@ import { BallAndEffects } from "./BallAndEffects";
 import { OpponentAvatar, PlayerPaddle } from "./OpponentAvatar";
 import TableArena from "./TableArena";
 
-type Props = { onPhase: () => void };
+type Props = { onPhase: () => void; demo: boolean };
 
-function Simulation({ onPhase }: Props) {
+function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   const render = useThree(state => state.advance);
   useEffect(() => {
     const start = performance.now();
@@ -56,12 +56,12 @@ function Simulation({ onPhase }: Props) {
   return null;
 }
 
-export default memo(function Arena({ onPhase }: Props) {
+export default memo(function Arena({ onPhase, demo }: Props) {
   return (
     <Canvas frameloop="never" dpr={[1, 2]} gl={{ antialias: false, powerPreference: "high-performance", toneMapping: NoToneMapping }}
       camera={{ near: 0.05, far: 18 }} fallback={<p>This arena needs WebGL 2. Enable hardware acceleration to play.</p>}>
       <Simulation onPhase={onPhase} />
-      <TableArena />
+      <TableArena demo={demo} />
       <OpponentAvatar />
       <PlayerPaddle />
       <BallAndEffects />

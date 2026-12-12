@@ -8,12 +8,13 @@ import { stadium } from "./stadium";
 const white = new Color(1.12, 1.24, 1.3);
 const cyan = new Color(0.03, 1.7, 2.5);
 
-function CourtView() {
+function CourtView({ demo }: { demo: boolean }) {
   const camera = useThree(state => state.camera) as PerspectiveCamera;
   const aspect = useThree(state => state.size.width / state.size.height);
   const background = useMemo(() => stadium(aspect), [aspect]);
   useEffect(() => () => background.dispose(), [background]);
   useLayoutEffect(() => {
+    camera.clearViewOffset();
     const portrait = aspect < 1;
     const distance = portrait ? 3.75 : 2.95;
     const height = portrait ? 1.92 : 1.02;
@@ -23,8 +24,18 @@ function CourtView() {
     const nearDepth = (distance - halfLength) * Math.cos(pitch) + height * Math.sin(pitch);
     const field = Math.max(0.385, halfWidth / (nearDepth * aspect * 0.93));
     camera.fov = 2 * Math.atan(field) * 180 / Math.PI;
+    if (demo) {
+      if (portrait) {
+        camera.setViewOffset(aspect, 1, 0, 0.205, aspect, 1);
+      } else {
+        camera.position.set(1.08, 1.14, 2.83);
+        camera.lookAt(0, 0.015, 0);
+        camera.fov = Math.max(42, 55 / aspect);
+        camera.setViewOffset(aspect, 1, -aspect * 0.189, 0, aspect, 1);
+      }
+    }
     camera.updateProjectionMatrix();
-  }, [camera, aspect]);
+  }, [camera, aspect, demo]);
   return <primitive object={background} attach="background" />;
 }
 
@@ -140,10 +151,10 @@ function Court() {
   );
 }
 
-export default function TableArena() {
+export default function TableArena({ demo }: { demo: boolean }) {
   return (
     <>
-      <CourtView />
+      <CourtView demo={demo} />
       <hemisphereLight args={["#dbefff", "#506693", 1.1]} />
       <directionalLight position={[-2.5, 4, 2]} intensity={2.15} />
       <directionalLight position={[3, 2, -4]} color="#7edcff" intensity={2.4} />
