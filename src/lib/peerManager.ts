@@ -78,7 +78,8 @@ export function command(action: Command) {
 // connection. Only visual state is expendable on the 45 Hz channel.
 const snapshotWords = 21;
 function encode(packet: Int16Array, sequence: number) {
-  const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e, ...g } = gameStateRef.current;
+  const g = gameStateRef.current;
+  const { playerPaddle: p, opponentPaddle: q, ball: b, effect: e } = g;
   const flags = phases.indexOf(g.phase) | (g.server > 0 ? 8 : 0) |
     (g.winner > 0 ? 16 : 0) | (b.hot ? 32 : 0) | (sounds.indexOf(e.sound) << 6);
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
@@ -131,6 +132,7 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   g.winner = flags & 16 ? -1 : 1;
   g.ball.hot = !!(flags & 32);
   g.rally = packet[19]!;
+  g.lastHit = g.rally % 2 ? g.server : g.server === 1 ? -1 : 1;
   g.eta = packet[20]! / 1000;
   if (lastEffect !== undefined && lastEffect !== packet[15]) {
     impact(g, sound, packet[16]! / 1000, -packet[17]! / 1000, -packet[18]! / 1000);

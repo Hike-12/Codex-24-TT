@@ -2,7 +2,7 @@ import { Trail } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ComponentRef } from "react";
 import { CanvasTexture, Color, Mesh, MeshBasicMaterial, MeshStandardMaterial } from "three";
-import { gameStateRef, halfLength, halfWidth, radius, tableSurface } from "@/lib/gameRef";
+import { gameStateRef } from "@/lib/gameRef";
 
 function contactMap() {
   const canvas = document.createElement("canvas");
@@ -18,8 +18,8 @@ function contactMap() {
 }
 
 const taper = (t: number) => t;
-const normal = new Color(1.3, 0.55, 0.08);
-const smash = new Color(2.8, 0.065, 0.02);
+const normal = new Color(0.86, 1, 0.05);
+const smash = new Color(1, 0.87, 0.02);
 
 export function BallAndEffects() {
   const ball = useRef<Mesh>(null!);
@@ -33,11 +33,11 @@ export function BallAndEffects() {
     const b = g.ball;
     ball.current.position.set(b.x, b.y, b.z);
     ball.current.visible = g.phase !== "point" && g.phase !== "over";
-    (ball.current.material as MeshStandardMaterial).emissiveIntensity = b.hot ? 1.35 : 0.4;
-    shadow.current.position.set(b.x, tableSurface + 0.002, b.z);
-    shadow.current.visible = ball.current.visible && Math.abs(b.x) < halfWidth && Math.abs(b.z) < halfLength;
-    shadow.current.scale.setScalar(0.082 + b.y * 0.35);
-    (shadow.current.material as MeshBasicMaterial).opacity = 0.94 - b.y * 0.9;
+    (ball.current.material as MeshStandardMaterial).emissiveIntensity = b.hot ? 0.58 : 0.42;
+    shadow.current.position.set(b.x, 0.002, b.z);
+    shadow.current.visible = ball.current.visible;
+    shadow.current.scale.setScalar(0.38 + b.y * 0.17);
+    (shadow.current.material as MeshBasicMaterial).opacity = 0.78 - b.y * 0.13;
     if (trail.current) {
       trail.current.visible = g.phase === "rally";
       const material = trail.current.material as MeshBasicMaterial;
@@ -49,17 +49,17 @@ export function BallAndEffects() {
       const mesh = rings.current[i]!;
       mesh.visible = ring.age < 0.34;
       if (!mesh.visible) continue;
-      mesh.position.set(ring.x, tableSurface + 0.003, ring.z);
-      mesh.scale.setScalar(0.032 + ring.age * 0.54);
+      mesh.position.set(ring.x, 0.003, ring.z);
+      mesh.scale.setScalar(0.08 + ring.age * 1.52);
       (mesh.material as MeshBasicMaterial).opacity = 0.88 * (1 - ring.age / 0.34);
     }
   });
   return (
     <>
-      <Trail ref={trail} width={0.84} length={1.4} color="#ffaf36" attenuation={taper}>
+      <Trail ref={trail} width={2.1} length={1.1} color="#ddff26" attenuation={taper}>
         <mesh ref={ball}>
-          <sphereGeometry args={[radius, 32, 20]} />
-          <meshStandardMaterial color="#ff9a18" emissive="#ff6b00" roughness={0.23} />
+          <sphereGeometry args={[0.125, 20, 14]} />
+          <meshStandardMaterial color="#dcfc0a" emissive="#d9ff00" roughness={0.23} />
         </mesh>
       </Trail>
       <mesh ref={shadow} rotation-x={-Math.PI / 2}>
@@ -69,7 +69,7 @@ export function BallAndEffects() {
       {gameStateRef.current.rings.map((_, i) => (
         <mesh key={i} ref={node => { if (node) rings.current[i] = node; }} rotation-x={-Math.PI / 2}>
           <ringGeometry args={[0.925, 1, 48]} />
-          <meshBasicMaterial color="#8cecff" transparent depthWrite={false} />
+          <meshBasicMaterial color="#ffffff" transparent depthWrite={false} />
         </mesh>
       ))}
     </>

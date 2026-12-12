@@ -1,194 +1,115 @@
-import { RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
-import { CanvasTexture, Color, Group, Mesh, SRGBColorSpace, Vector3 } from "three";
-import { gameStateRef, paddleScale, racketPitch } from "@/lib/gameRef";
+import { useMemo, useRef } from "react";
+import { Color, InstancedMesh, Object3D, Vector3 } from "three";
+import { clamp, gameStateRef, type Side } from "@/lib/gameRef";
 
-const ice = new Color(0.045, 2.1, 3);
-const shell = "#d4e5f1";
-const joint = "#101827";
-const up = new Vector3(0, 1, 0);
-const shoulder = new Vector3(), wrist = new Vector3(), elbow = new Vector3();
-const grip = new Vector3(0, -0.167, 0);
-const axis = new Vector3();
-
-function rubberSurface() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 512;
-  const context = canvas.getContext("2d")!;
-  const light = context.createRadialGradient(115, 95, 12, 150, 100, 424);
-  light.addColorStop(0, "#ff5250");
-  light.addColorStop(0.48, "#fa1e33");
-  light.addColorStop(1, "#b00829");
-  context.fillStyle = light;
-  context.fillRect(0, 0, 512, 512);
-  context.fillStyle = "#65071d55";
-  for (let row = 0; row < 86; row++) {
-    for (let col = 0; col < 86; col++) {
-      context.fillRect(col * 6 + (row % 2) * 3, row * 6, 2.6, 2.6);
+// A shared low-poly ellipsoid mesh for articulated body parts and racket tubing.
+export function PlayerAvatar({ side }: { side: Side }) {
+  const mesh = useRef<InstancedMesh>(null!);
+  const rig = useMemo(() => {
+    const obj = new Object3D(), axis = new Vector3(0, 1, 0), dir = new Vector3();
+    const color = new Color();
+    let count = 0;
+    function put(tint: string) {
+      obj.updateMatrix();
+      mesh.current.setMatrixAt(count, obj.matrix);
+      mesh.current.setColorAt(count++, color.set(tint));
     }
-  }
-  context.fillStyle = "#770b27aa";
-  context.textAlign = "center";
-  context.font = "italic 900 34px Arial";
-  context.translate(256, 256);
-  context.rotate(-Math.PI / 2);
-  context.fillText("SPIN", 0, 171);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
-
-function Paddle({ near = false }: { near?: boolean }) {
-  const surface = useMemo(rubberSurface, []);
-  useEffect(() => () => surface.dispose(), [surface]);
-  return (
-    <group scale={near ? paddleScale : 1}>
-      <group scale={[1, 1.1, 1]} rotation-x={Math.PI / 2}>
-        <mesh>
-          <cylinderGeometry args={[0.119, 0.119, 0.022, 48]} />
-          <meshStandardMaterial color="#efbc89" />
-        </mesh>
-        <mesh position-y={0.011}>
-          <cylinderGeometry args={[0.1195, 0.1195, 0.012, 48]} />
-          <meshStandardMaterial color="#211825" />
-        </mesh>
-        <mesh position-y={0.019}>
-          <cylinderGeometry args={[0.116, 0.116, 0.009, 48]} />
-          <meshStandardMaterial map={surface} roughness={0.61} />
-        </mesh>
-      </group>
-      <RoundedBox args={[0.056, 0.182, 0.043]} radius={0.012} smoothness={2} position={[0, -0.19, 0.009]}>
-        <meshStandardMaterial color="#ba8251" />
-      </RoundedBox>
-      <RoundedBox args={[0.049, 0.171, 0.042]} radius={0.008} smoothness={2} position={[0, -0.196, 0.016]}>
-        <meshStandardMaterial color="#161926" />
-      </RoundedBox>
-      <mesh position={[0, -0.196, 0.038]}>
-        <boxGeometry args={[0.008, 0.158, 0.001]} />
-        <meshStandardMaterial color="#966e56" />
-      </mesh>
-      <mesh position={[0, -0.261, 0.016]}>
-        <boxGeometry args={[0.052, 0.009, 0.045]} />
-        <meshStandardMaterial color="#cad4d6" metalness={0.6} />
-      </mesh>
-    </group>
-  );
-}
-
-function setSegment(mesh: Mesh, from: Vector3, to: Vector3) {
-  mesh.position.lerpVectors(from, to, 0.5);
-  axis.subVectors(to, from);
-  mesh.scale.y = axis.length();
-  mesh.quaternion.setFromUnitVectors(up, axis.normalize());
-}
-
-export function PlayerPaddle() {
-  const ref = useRef<Group>(null!);
-  useFrame(() => {
-    const p = gameStateRef.current.playerPaddle;
-    ref.current.position.set(p.x, p.y, p.z);
-    ref.current.rotation.set(racketPitch(p, 1), p.yaw, -p.roll);
-  });
-  return <group ref={ref}><Paddle near /></group>;
-}
-
-export function OpponentAvatar() {
-  const body = useRef<Group>(null!);
-  const head = useRef<Group>(null!);
-  const upper = useRef<Mesh>(null!);
-  const lower = useRef<Mesh>(null!);
-  const hand = useRef<Mesh>(null!);
-  const jointMesh = useRef<Mesh>(null!);
-  const racket = useRef<Group>(null!);
-  useFrame(() => {
-    const { opponentPaddle: p, ball, time } = gameStateRef.current;
-    body.current.position.set(p.x * 0.52 + 0.16, 0.055 + Math.sin(time * 2) * 0.008, -1.61);
-    body.current.rotation.set(0.17, -p.x * 0.22, -p.x * 0.27);
-    body.current.updateMatrixWorld();
-    head.current.lookAt(ball.x, Math.max(0.12, ball.y), ball.z);
-    racket.current.position.set(p.x, p.y, p.z);
-    racket.current.rotation.set(racketPitch(p, -1), p.yaw, -p.roll);
-    shoulder.set(-0.195, 0.112, 0).applyMatrix4(body.current.matrixWorld);
-    wrist.copy(grip).applyQuaternion(racket.current.quaternion).add(racket.current.position);
-    elbow.lerpVectors(shoulder, wrist, 0.51);
-    elbow.y -= 0.097;
-    elbow.x -= 0.105;
-    setSegment(upper.current, shoulder, elbow);
-    setSegment(lower.current, elbow, wrist);
-    jointMesh.current.position.copy(elbow);
-    hand.current.position.copy(wrist);
-  });
-  return (
-    <group>
-      <group ref={body}>
-        <mesh scale={[1.13, 1.1, 0.71]}>
-          <capsuleGeometry args={[0.151, 0.148, 8, 24]} />
-          <meshStandardMaterial color={joint} />
-        </mesh>
-        <mesh position-y={0.073} scale={[1.32, 1.08, 0.83]}>
-          <capsuleGeometry args={[0.145, 0.065, 12, 32]} />
-          <meshStandardMaterial color={shell} roughness={0.34} metalness={0.18} />
-        </mesh>
-        <mesh position={[0, 0.255, 0.013]}>
-          <cylinderGeometry args={[0.071, 0.078, 0.088, 18]} />
-          <meshStandardMaterial color={joint} />
-        </mesh>
-        {[0, 1, 2].map(i => (
-          <mesh key={i} position={[0.052 + i * 0.018, 0.116, 0.117 - i * 0.005]} rotation-z={-0.38}>
-            <boxGeometry args={[0.012, 0.033, 0.008]} />
-            <meshStandardMaterial color="#116389" />
-          </mesh>
-        ))}
-        {[-1, 1].map(side => (
-          <mesh key={side} position={[side * 0.199, 0.11, 0]}>
-            <sphereGeometry args={[0.074, 20, 16]} />
-            <meshStandardMaterial color={joint} metalness={0.48} />
-          </mesh>
-        ))}
-        <mesh position={[0.228, -0.006, 0.036]} rotation-z={0.31} rotation-x={-0.58}>
-          <capsuleGeometry args={[0.06, 0.125, 6, 18]} />
-          <meshStandardMaterial color={shell} />
-        </mesh>
-        <mesh position={[0.17, -0.073, 0.169]} rotation-z={-0.98} rotation-x={0.9}>
-          <capsuleGeometry args={[0.049, 0.13, 6, 18]} />
-          <meshStandardMaterial color={joint} />
-        </mesh>
-        <group ref={head} position={[0, 0.419, 0.048]}>
-          <RoundedBox args={[0.306, 0.253, 0.27]} radius={0.11} smoothness={5}>
-            <meshStandardMaterial color={shell} metalness={0.22} roughness={0.24} />
-          </RoundedBox>
-          <RoundedBox position={[0, -0.006, 0.081]} args={[0.296, 0.151, 0.143]} radius={0.07} smoothness={5}>
-            <meshStandardMaterial color="#02091a" roughness={0.21} metalness={0.42} />
-          </RoundedBox>
-          <RoundedBox position={[0, -0.003, 0.154]} args={[0.186, 0.021, 0.01]} radius={0.005} smoothness={2}>
-            <meshBasicMaterial color={ice} toneMapped={false} />
-          </RoundedBox>
-          {[-1, 1].map(side => (
-            <mesh key={side} position={[side * 0.15, -0.002, -0.005]} rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.048, 0.048, 0.021, 20]} />
-              <meshStandardMaterial color="#283c52" metalness={0.6} />
-            </mesh>
-          ))}
-        </group>
-      </group>
-      <mesh ref={upper}>
-        <cylinderGeometry args={[0.051, 0.061, 1, 18]} />
-        <meshStandardMaterial color={shell} />
-      </mesh>
-      <mesh ref={jointMesh}>
-        <sphereGeometry args={[0.057, 20, 16]} />
-        <meshStandardMaterial color={joint} />
-      </mesh>
-      <mesh ref={lower}>
-        <cylinderGeometry args={[0.038, 0.052, 1, 18]} />
-        <meshStandardMaterial color={shell} />
-      </mesh>
-      <mesh ref={hand}>
-        <sphereGeometry args={[0.054, 18, 16]} />
-        <meshStandardMaterial color={joint} />
-      </mesh>
-      <group ref={racket}><Paddle /></group>
-    </group>
-  );
+    function oval(x: number, y: number, z: number, w: number, h: number, d: number, tint: string, lean = 0) {
+      obj.position.set(x, y, z);
+      obj.scale.set(w, h, d);
+      obj.rotation.set(0, 0, lean);
+      put(tint);
+    }
+    function link(x: number, y: number, z: number, a: number, b: number, c: number, width: number, tint: string) {
+      dir.set(a - x, b - y, c - z);
+      obj.position.set((x + a) / 2, (y + b) / 2, (z + c) / 2);
+      obj.scale.set(width, dir.length() / 2 + width * 0.55, width);
+      obj.quaternion.setFromUnitVectors(axis, dir.normalize());
+      put(tint);
+    }
+    const near = side === 1;
+    const shirt = near ? "#fafcff" : "#ff5830", shorts = near ? "#1544ba" : "#202d50";
+    const skin = near ? "#cc7e4c" : "#995034", hair = "#302239", white = "#ffffff";
+    const frame = near ? "#ddfc30" : "#132642";
+    let stride = 0;
+    return (dt: number) => {
+      count = 0;
+      const g = gameStateRef.current;
+      const p = near ? g.playerPaddle : g.opponentPaddle;
+      mesh.current.position.set(p.x, 0, p.z);
+      const speed = clamp(p.vx * side / 6, -1, 1);
+      if (g.phase !== "paused") stride += dt * speed * 18;
+      const leg = Math.sin(stride) * Math.abs(speed);
+      const swing = Math.sin(p.swing * Math.PI);
+      const lean = 0.16 * speed + p.hand * 0.11 * p.swing;
+      const hip = 0.91 + Math.abs(leg) * 0.08 - 0.1 * swing + Math.sin(g.time * 4) * 0.013;
+      for (const s of [-1, 1]) {
+        const x = s * (0.24 + 0.15 * swing) - leg * 0.19;
+        const y = Math.max(0, s * leg) * 0.22;
+        const z = s * (0.15 + 0.17 * leg);
+        const knee = x * 0.74 + lean * 0.3;
+        link(s * 0.12, hip, 0, knee, 0.51 + y, z - 0.16, 0.113, skin);
+        link(knee, 0.51 + y, z - 0.16, x, 0.13 + y, z, 0.084, skin);
+        link(x, 0.14 + y, z, x, 0.32 + y, z - 0.055, 0.088, white);
+        oval(x, y + 0.105, z - 0.065, 0.112, 0.09, 0.192, white);
+        oval(x, y + 0.054, z - 0.065, 0.115, 0.04, 0.2, shorts);
+        link(s * 0.118, hip + 0.075, 0, knee, hip - 0.175, z * 0.5 - 0.06, 0.155, shorts);
+      }
+      oval(0, hip + 0.02, 0, 0.263, 0.19, 0.182, shorts);
+      oval(lean * 0.58, hip + 0.35, -0.055, 0.295, 0.4, 0.207, shirt, -lean);
+      oval(lean, hip + 0.51, -0.07, 0.325, 0.187, 0.206, shirt);
+      oval(lean, hip + 0.68, -0.09, 0.11, 0.156, 0.11, skin);
+      const head = hip + 0.91;
+      oval(lean, head, -0.09, 0.217, 0.25, 0.212, skin);
+      oval(lean, head + 0.066, -0.035, 0.229, 0.226, 0.215, hair);
+      oval(lean, head + 0.15, -0.08, 0.245, 0.16, 0.243, near ? shorts : white);
+      oval(lean, head + 0.085, -0.29, 0.233, 0.042, 0.177, near ? shorts : white);
+      for (const s of [-1, 1]) oval(lean + s * 0.082, head, -0.284, 0.024, 0.037, 0.019, hair);
+      // Follow through across the body, then recover to the ready stance.
+      const hand = p.hand;
+      const reach = hand * (0.52 - swing * 0.78);
+      const gripY = hip + 0.19 + 0.44 * swing;
+      for (const s of [-1, 1]) {
+        const racket = s === hand;
+        const hx = lean + (racket ? reach : s * 0.51);
+        const hy = racket ? gripY : hip + 0.26 - 0.08 * leg;
+        const hz = racket ? -0.37 - swing * 0.28 : -0.36;
+        const elbow = lean + s * 0.446;
+        link(lean + s * 0.25, hip + 0.55, -0.06, elbow, hip + 0.25, -0.15, 0.089, skin);
+        link(lean + s * 0.23, hip + 0.56, -0.06, lean + s * 0.39, hip + 0.42, -0.11, 0.132, shirt);
+        link(elbow, hip + 0.25, -0.15, hx, hy, hz, 0.075, skin);
+        oval(hx, hy, hz, 0.087, 0.085, 0.086, skin);
+        oval(hx, hy, hz + 0.068, 0.087, 0.072, 0.068, white);
+      }
+      const x = lean + reach, y = gripY, z = -0.37 - swing * 0.28;
+      const angle = hand * (1.1 - swing * 2.12 - p.swing * 0.25);
+      const dx = Math.sin(angle), dy = Math.cos(angle);
+      const cx = x + dx * 0.55, cy = y + dy * 0.55;
+      link(x, y, z, x + dx * 0.27, y + dy * 0.27, z, 0.038, "#202a40");
+      for (const s of [-1, 1]) {
+        link(x + dx * 0.19, y + dy * 0.19, z, cx - dx * 0.171 + s * dy * 0.094,
+          cy - dy * 0.171 - s * dx * 0.094, z, 0.019, frame);
+      }
+      for (let i = 0; i < 22; i++) {
+        const theta = i * Math.PI / 11;
+        const u = Math.sin(theta) * 0.172, v = Math.cos(theta) * 0.212;
+        oval(cx + dy * u + dx * v, cy - dx * u + dy * v, z, 0.043, 0.021, 0.021, frame, -angle - theta);
+      }
+      for (let i = -4; i <= 4; i++) {
+        const t = i / 5, r = Math.sqrt(1 - t * t);
+        oval(cx + dy * t * 0.172, cy - dx * t * 0.172, z, 0.005, r * 0.212, 0.005, white, -angle);
+        oval(cx + dx * t * 0.212, cy + dy * t * 0.212, z, r * 0.172, 0.005, 0.005, white, -angle);
+      }
+      mesh.current.count = count;
+      mesh.current.instanceMatrix.needsUpdate = true;
+      mesh.current.instanceColor!.needsUpdate = true;
+    };
+  }, [side]);
+  useFrame((_, dt) => rig(dt));
+  return <instancedMesh ref={mesh} args={[undefined, undefined, 96]} rotation-y={side === 1 ? 0 : Math.PI}
+    frustumCulled={false} castShadow>
+    <sphereGeometry args={[1, 10, 7]} />
+    <meshStandardMaterial flatShading roughness={0.64} />
+  </instancedMesh>;
 }

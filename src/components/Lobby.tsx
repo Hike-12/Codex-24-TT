@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import {
   ArrowRight, Bot, Check, CircleHelp, Copy, Gamepad2, Link2, LoaderCircle, MousePointer2,
-  Plus, SignalHigh, SignalLow, SignalMedium, Smartphone, Users, X,
+  Plus, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
 } from "lucide-react";
 import type { Difficulty } from "@/lib/gameRef";
 
@@ -34,8 +34,12 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
   return (
     <div className="lobby">
       <div className="brand">
-        <h1><span aria-hidden="true"><i /><i /><i /></span>SPIN</h1>
-        <span className="sport">Table Tennis</span>
+        <h1><svg aria-hidden="true" viewBox="0 0 80 64" fill="none">
+          <path d="M3 21H35M12 32H28M5 43H34" stroke="currentColor" strokeWidth="5" />
+          <circle cx="47" cy="32" r="28" fill="#d6fa39" stroke="currentColor" strokeWidth="4" />
+          <path d="M25 15Q54 20 41 59M54 5Q44 35 73 42" stroke="currentColor" strokeWidth="4" />
+        </svg>SPIN</h1>
+        <span className="sport">Tennis</span>
       </div>
       <section className="card modes" aria-label="Match setup">
         <nav aria-label="Match mode">
@@ -58,7 +62,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
             </fieldset>
             <div className="start-options">
               <button className="primary" onClick={pair}><Smartphone />Use phone as racket</button>
-              <button className="secondary" onClick={start}>Start match with this device</button>
+              <button className="secondary" onClick={start}><MonitorPlay />Start match with this device</button>
             </div>
           </div>
         ) : state === "waiting" ? (
@@ -104,9 +108,9 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
       <dialog ref={help} className="card" aria-labelledby="help-heading">
         <button className="icon close" aria-label="Close" onClick={() => help.current?.close()}><X /></button>
         <h2 id="help-heading">How to play</h2>
-        <p><Smartphone />Calibrate in a comfortable position. Tilt sideways to aim and forward or back to change spin.</p>
-        <p><MousePointer2 />Drag or move your mouse to aim. Move up for topspin and down for backspin.</p>
-        <p><Gamepad2 />Flick forward, tap or click just before contact to smash. The first player to 11 wins by two.</p>
+        <p><Smartphone />Pair your phone and swing as the ball approaches. Roll your wrist to aim, tilt forward for topspin or back for a lob.</p>
+        <p><MousePointer2 />Click or tap either side of the court to aim. Press Space for a power shot. On the phone, swipe to aim or tap to smash.</p>
+        <p><Gamepad2 />Your player runs automatically. Swing early to go crosscourt or late to go down the line. First to 7 wins.</p>
         <button className="primary" onClick={() => help.current?.close()}>Got it</button>
       </dialog>
     </div>

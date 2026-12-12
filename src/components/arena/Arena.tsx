@@ -1,5 +1,4 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import { memo, useEffect, useRef } from "react";
 import { NoToneMapping } from "three";
 import { gameStateRef } from "@/lib/gameRef";
@@ -7,10 +6,10 @@ import { advance } from "@/lib/physics";
 import { playImpact } from "@/lib/audio";
 import { interpolateGuest } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
-import { OpponentAvatar, PlayerPaddle } from "./OpponentAvatar";
+import { PlayerAvatar } from "./OpponentAvatar";
 import TableArena from "./TableArena";
 
-type Props = { onPhase: () => void; demo: boolean; racket: boolean };
+type Props = { onPhase: (swing: boolean) => void; demo: boolean };
 
 function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   const render = useThree(state => state.advance);
@@ -29,6 +28,7 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   }, [render]);
   const previous = useRef("");
   const effect = useRef(0);
+  const cue = useRef(false);
   const samples = useRef({ seconds: 0, frames: 0 });
   useFrame(({ viewport, setDpr }, dt) => {
     const g = gameStateRef.current;
@@ -48,26 +48,25 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
       effect.current = g.effect.id;
       if (g.role !== "demo") playImpact(g.effect.sound, g.effect.speed);
     }
-    if (g.role !== "demo" && previous.current !== g.phase) {
+    const incoming = g.phase === "rally" && g.lastHit === -1 && g.eta < 0.38 && g.eta > -0.1;
+    if (g.role !== "demo" && (previous.current !== g.phase || incoming !== cue.current)) {
       previous.current = g.phase;
-      onPhase();
+      cue.current = incoming;
+      onPhase(incoming);
     }
   }, -1);
   return null;
 }
 
-export default memo(function Arena({ onPhase, demo, racket }: Props) {
+export default memo(function Arena({ onPhase, demo }: Props) {
   return (
-    <Canvas frameloop="never" dpr={[1, 2]} gl={{ antialias: false, powerPreference: "high-performance", toneMapping: NoToneMapping }}
-      camera={{ near: 0.05, far: 18 }} fallback={<p>This arena needs WebGL 2. Enable hardware acceleration to play.</p>}>
+    <Canvas shadows="basic" frameloop="never" dpr={[1, 2]} gl={{ antialias: false, powerPreference: "high-performance", toneMapping: NoToneMapping }}
+      camera={{ near: 0.05, far: 110 }} fallback={<p>This arena needs WebGL 2. Enable hardware acceleration to play.</p>}>
       <Simulation onPhase={onPhase} />
-      <TableArena demo={demo} racket={racket} />
-      <OpponentAvatar />
-      <PlayerPaddle />
+      <TableArena demo={demo} />
+      <PlayerAvatar side={1} />
+      <PlayerAvatar side={-1} />
       <BallAndEffects />
-      <EffectComposer multisampling={0}>
-        <Bloom intensity={0.5} luminanceThreshold={1} mipmapBlur />
-      </EffectComposer>
     </Canvas>
   );
 });

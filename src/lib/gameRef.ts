@@ -22,7 +22,7 @@ function match() {
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
-    landed: false, rally: 0, eta: 0, gravity: 16,
+    landed: false, rally: 0, eta: 0, gravity: 16, rebound: 0.84,
     pending: null as (Stroke & { timing: number }) | null,
     ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false },
     playerPaddle: player(1), opponentPaddle: player(-1),

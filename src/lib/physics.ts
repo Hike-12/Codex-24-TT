@@ -52,29 +52,30 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   // late follows the nearest sideline. A neutral stroke holds its lane.
   const lane = b.x * side;
   const line = (Math.abs(lane) < 0.4 ? hand : Math.sign(lane)) * 3.55;
-  const bias = clamp((timing - 0.055) / 0.17, -1, 1);
+  const bias = clamp((timing - 0.035) / 0.17, -1, 1);
   const aim = lane + ((bias > 0 ? -line : line) - lane) * Math.abs(bias) + roll * 1.65;
   let targetX = side * clamp(aim, -3.73, 3.73);
   if (bot) targetX = g.botAim;
-  if (demo) targetX = Math.sin(g.rally * 2.27 + 0.8) * 2.8;
+  if (demo) targetX = Math.sin(g.rally * 2.27 + 0.8) * 2.4;
   if (serving) targetX = -side * clamp(Math.abs(targetX), 0.9, 3.2);
 
   const lob = Math.max(0, -tilt);
   const duration = 1.13 - power * 0.19 + lob * 0.06;
   const depth = serving ? 10.5 : 11.75 - lob * 1.2 - power * 0.45;
-  const bounceZ = serving ? 5.95 : depth - 3.8 - lob;
+  const bounceZ = serving ? 5.95 : depth - 3.8 - lob - Math.max(0, tilt) * 0.85;
   const distance = b.z * side + depth;
   const travel = b.z * side + bounceZ;
   // Solve for a first bounce in bounds and a predictable strike time after
   // the hardcourt has taken some pace off the ball.
-  const speed = (travel + (depth - bounceZ) / 0.84) / duration;
+  g.rebound = 0.84 + 0.08 * tilt;
+  const speed = (travel + (depth - bounceZ) / g.rebound) / duration;
   const flight = travel / speed;
   const netTime = Math.abs(b.z) / speed;
   const clearance = 1.22 - b.y * (1 - netTime / flight);
-  g.gravity = Math.max(15.8 + tilt * 2.2, 2 * clearance / (netTime * (flight - netTime)));
-  b.vy = (radius - b.y) / flight + g.gravity * flight / 2 + lob * 1.7;
-  // Increase the arc for a lob while retaining its planned landing spot.
-  g.gravity += lob * 3.4 / flight;
+  // A lob has a higher arc and a shorter landing depth. Topspin dips
+  // earlier and kicks forward off the court.
+  g.gravity = Math.max(15.8 + 10 * lob + 1.7 * tilt, 2 * clearance / (netTime * (flight - netTime)));
+  b.vy = (radius - b.y) / flight + g.gravity * flight / 2;
   b.vz = -side * speed;
   b.vx = (targetX - b.x) * speed / distance;
   b.hot = power >= 0.8 && lob < 0.45;
@@ -134,8 +135,8 @@ function rally(g: Game) {
     g.landed = true;
     b.y = 2 * radius - b.y;
     b.vy *= -0.74;
-    b.vz *= 0.84;
-    b.vx *= 0.84;
+    b.vz *= g.rebound;
+    b.vx *= g.rebound;
     impact(g, "bounce", b.vy, b.x, b.z);
   }
 }

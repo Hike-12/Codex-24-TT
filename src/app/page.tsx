@@ -35,7 +35,11 @@ export default function Game() {
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
   const rtt = useRef<number | null>(null);
-  const syncPhase = useCallback(() => setPhase(gameStateRef.current.phase), []);
+  const [swingNow, setSwingNow] = useState(false);
+  const syncPhase = useCallback((incoming: boolean) => {
+    setPhase(gameStateRef.current.phase);
+    setSwingNow(incoming);
+  }, []);
 
   function back(tab: "ai" | "online") {
     disableGyro();
@@ -212,6 +216,7 @@ export default function Game() {
         </div>
         {phase !== "over" && phase !== "paused" &&
           <button className="icon pause" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>}
+        {phase === "rally" && swingNow && <div className="serve-area"><p className="cue">Swing</p></div>}
         {phase === "point" && <p className="point">{g.winner === 1 ? "Your point" : "Opponent scores"}</p>}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
