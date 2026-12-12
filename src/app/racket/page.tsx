@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Crosshair, Smartphone } from "lucide-react";
+import { Crosshair, Pause, Smartphone } from "lucide-react";
 import { SensitivityControl } from "@/components/SensitivityControl";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { clamp } from "@/lib/gameRef";
-import { leaveRoom, markReady, openRoom, swingRacket, tapShot } from "@/lib/peerManager";
+import { leaveRoom, markReady, openRoom, pauseFromRacket, swingRacket, tapShot } from "@/lib/peerManager";
 
 export default function Racket() {
   const [code, setCode] = useState("");
@@ -95,11 +95,16 @@ export default function Racket() {
           <button className="primary" disabled={mode === "calibrating"} onClick={calibrate}>
             <Crosshair />{mode === "gyro" ? "Recenter" : mode === "calibrating" ? "Hold still" : "Calibrate"}
           </button>
-          <button className="text-button" onClick={() => {
-            disable();
-            leaveRoom("racket");
-            setStatus("idle");
-          }}>Disconnect</button>
+          <div className="racket-actions">
+            <button type="button" className="text-button" disabled={!ready} onClick={pauseFromRacket}>
+              <Pause aria-hidden="true" />Pause
+            </button>
+            <button type="button" className="text-button" onClick={() => {
+              disable();
+              leaveRoom("racket");
+              setStatus("idle");
+            }}>Disconnect</button>
+          </div>
         </> : <>
           {status === "failed" && <p role="alert">Couldn’t pair. Check the code on your laptop and try again.</p>}
           {status === "closed" && <p role="status">Laptop disconnected. Get a new code from your laptop.</p>}

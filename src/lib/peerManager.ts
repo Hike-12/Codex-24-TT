@@ -40,6 +40,10 @@ export function swingRacket(shot: Stroke) {
   send("racket", shot);
 }
 
+export function pauseFromRacket() {
+  send("racket", "pause");
+}
+
 export function playStroke(shot: Stroke = tapShot) {
   const g = gameStateRef.current;
   if (g.role === "demo" || (g.role !== "solo" && !sessions.match.ready)) return;
@@ -322,6 +326,10 @@ export async function openRoom(
           if (session.stopStream) ready();
         }
         if (room) return;
+        if (racket && action === "pause") {
+          if (session.ready && session.stopStream && !g.phoneStandby && g.role !== "demo") command("pause");
+          return;
+        }
         const shot = readStroke(action);
         if (shot && session.ready && session.stopStream) {
           if (!racket) strike(g, -1, shot);

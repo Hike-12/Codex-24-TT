@@ -150,6 +150,7 @@ nav button[aria-pressed="true"]::after {
   font-size: 14px;
 }
 .touch-pad span { font-size: 22px; font-weight: 750; letter-spacing: -.6px }
+.racket-actions { display: flex; justify-content: center; gap: 8px }
 .racket-form input { text-align: center; letter-spacing: .2em; border: var(--border); background: #f8fafc }
 fieldset { border: 0; min-width: 0 }
 legend, label { display: block; margin-bottom: 12px }
