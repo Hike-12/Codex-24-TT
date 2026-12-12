@@ -276,6 +276,66 @@ test("repositioning does not take a swing, set its aim, or consume the next cool
   }
 });
 
+test("a rising swing across the listening edge and a reversal with residual wrist motion both register", () => {
+  for (const hz of [30, 60, 120]) {
+    const dt = 1000 / hz;
+    const shots: Stroke[] = [];
+    const detector = swingDetector(shot => shots.push(shot));
+    detector.sample({ ...motion, turnRate: 130 }, 0, false);
+    for (const [i, turnRate] of [165, 210, 275].entries()) {
+      detector.sample({ ...motion, turnRate }, (i + 1) * dt);
+    }
+    detector.flush();
+    assert.equal(shots.length, 1);
+    detector.sample({ ...motion, forward: -12, force: 12, turnRate: 95 }, 4 * dt, false);
+    detector.sample({ ...motion, forward: 12, force: 12, turnRate: 95 }, 5 * dt);
+    detector.flush();
+    assert.equal(shots.length, 2);
+  }
+});
+
+test("a light combined stroke registers once at different sample rates, even on low sensitivity", () => {
+  for (const hz of [30, 60, 120]) for (const gain of [0.5, 1]) {
+    const shots: Stroke[] = [];
+    const detector = swingDetector(shot => shots.push(shot));
+    const peak = gain === 1 ? [105, 8.2] : [230, 11];
+    for (let t = 0; t < 150; t += 1000 / hz) {
+      const wave = Math.sin(Math.PI * t / 150);
+      const sample = readMotion({
+        rotationRate: { alpha: 0, beta: 0, gamma: peak[0]! * wave },
+        acceleration: { x: 0, y: peak[1]! * wave, z: 0 },
+      } as DeviceMotionEvent, 0, 0, 0, 0, gain)!;
+      detector.sample(sample, t, true, gain);
+    }
+    detector.flush();
+    assert.equal(shots.length, 1, hz + " Hz at gain " + gain);
+    assert.ok(shots[0]!.power < 0.6);
+  }
+  const detector = swingDetector(() => assert.fail("an isolated light sample must not trigger"));
+  detector.sample({ ...motion, forward: 8, force: 8, turnRate: 108 }, 0);
+  detector.sample(motion, 16);
+  detector.flush();
+});
+
+test("a tap overlapping a real wrist swing preserves the return without boosting it", () => {
+  for (const offset of [-60, 5]) {
+    const inputs: ShotInput[] = [];
+    const pad = racketControls(input => inputs.push(input));
+    const detector = swingDetector(pad.motion);
+    pad.press(100 + offset);
+    pad.tap(100 + offset);
+    detector.sample({ ...motion, turnRate: 150 }, 100);
+    detector.sample({ ...motion, turnRate: 365 }, 116);
+    detector.sample({ ...motion, turnRate: 270 }, 132);
+    detector.flush();
+    assert.equal(inputs.length, 2);
+    assert.equal(inputs[0], "tap");
+    const shot = inputs[1] as Stroke;
+    assert.equal(shotShape(shot).name, "Drive");
+    assert.equal(shot.motionId, undefined);
+  }
+});
+
 test("closing the motion window cancels unfinished capture but preserves a queued smash tap", () => {
   const inputs: ShotInput[] = [];
   const controls = racketControls(input => inputs.push(input));
@@ -346,7 +406,7 @@ test("timing still shapes a rolled shot from either side of the court", () => {
   }
 });
 
-test("Rookie still buffers the first swing up to 480 ms early", () => {
+test("Rookie buffers the first swing without replacing it with a later attempt", () => {
   const g = gameStateRef.current;
   g.role = "solo";
   g.difficulty = "rookie";
@@ -436,7 +496,7 @@ test("both online baselines reject premature swings and retries but reward a tim
       g.server = side;
       strike(g, side, { ...neutral, power: 0.9 });
       assert.ok(g.eta < 0.7);
-      for (let i = 0; i < 240 && g.eta > 0.3; i++) advance(g, step);
+      for (let i = 0; i < 240 && g.eta > 0.475; i++) advance(g, step);
       assert.equal(canSwing(g), false);
       if (premature) strike(g, receiver, neutral);
       for (let i = 0; i < 100 && g.eta > 0.1; i++) advance(g, step);
@@ -456,17 +516,17 @@ test("Elite closes the window earlier than Pro and the ball keeps moving at full
   resetMatch();
   g.server = -1;
   strike(g, -1, neutral);
-  for (let i = 0; i < 480 && g.eta > 0.21; i++) advance(g, step);
+  for (let i = 0; i < 480 && g.eta > 0.36; i++) advance(g, step);
   assert.equal(canSwing(g), false);
   g.difficulty = "pro";
   assert.equal(canSwing(g), true);
   g.difficulty = "elite";
-  for (let i = 0; i < 60 && g.eta > 0; i++) advance(g, step);
+  for (let i = 0; i < 100 && g.eta > 0; i++) advance(g, step);
   const expected = { ...g.ball };
   fly(expected, step, 1);
   advance(g, step);
   assert.deepEqual(g.ball, expected);
-  for (let i = 0; i < 20; i++) advance(g, step);
+  for (let i = 0; i < 30; i++) advance(g, step);
   strike(g, 1, neutral);
   assert.equal(g.rally, 1);
   assert.equal(g.awayScore, 1);
@@ -628,7 +688,7 @@ test("a missed swing never earns contact speed, a return, or an impact pulse", (
     strike(g, 1, { ...neutral, power: 0.9 });
     const speed = Math.round(3.6 * Math.hypot(g.ball.vx, g.ball.vy, g.ball.vz));
     assert.equal(g.myKmh, speed);
-    while (g.eta > (reach ? 0.46 : 0.08)) advance(g, step);
+    while (g.eta > (reach ? 0.475 : 0.08)) advance(g, step);
     strike(g, -1, neutral);
     if (!reach) g.opponentPaddle.x = 6;
     for (let i = 0; i < 160 && g.phase === "rally"; i++) advance(g, step);
@@ -1177,10 +1237,12 @@ test("phone motion is live only for practice, our serve or our next playable ret
     g.eta = Infinity;
     assert.ok(!motionWindow(g));
     const early = (role === "solo" ? tempo.club : tempo.online).early;
-    g.eta = early + 0.08;
+    g.eta = early + 0.15;
     assert.ok(!motionWindow(g, 0.02));
-    g.eta = early + 0.01;
+    g.eta = early + 0.11;
     assert.ok(motionWindow(g, 0.02) && !motionWindow(g));
+    g.eta = early + 0.01;
+    assert.ok(motionWindow(g) && !canSwing(g));
     g.eta = 0.1;
     assert.ok(motionWindow(g));
     strike(g, 1, neutral);
@@ -1206,10 +1268,10 @@ test("the right-side timer opens on the same frame as contact and disappears on 
       g.server = -1;
       strike(g, -1, { ...neutral, power });
       const window = tempo[difficulty];
-      const early = window.early * (power >= 0.8 ? 0.88 : 1);
+      const early = window.early * (power >= 0.8 ? 0.96 : 1);
       const guide = swingGuide(g)!;
       assert.ok(!guide.open && Math.abs(guide.seconds - (g.eta - early)) < 0.001);
-      assert.equal(guide.windowMs, Math.round((early + g.reachLimit) * 1000));
+      assert.equal(guide.windowMs, Math.round((early + Math.min(window.late, g.reachLimit + 0.07)) * 1000));
       assert.ok(g.reachLimit <= window.late);
       for (let i = 0; i < 500 && !canSwing(g); i++) {
         assert.equal(swingGuide(g)?.open, false);
@@ -1252,6 +1314,61 @@ test("Motion previews use the actual flight and leave the match untouched", () =
   assert.equal(traceStroke({ ...neutral, power: 1 }, 1).result, "Long");
   assert.equal(traceStroke({ ...neutral, roll: -1, across: -1 }, 1).result, "Wide");
   assert.deepEqual(g.ball, before);
+});
+
+test("an anticipated swing just before green queues exactly one return at every pace", () => {
+  const g = gameStateRef.current;
+  for (const level of ["rookie", "club", "pro", "elite", "online"] as const) {
+    g.role = level === "online" ? "host" : "solo";
+    g.difficulty = level === "online" ? "club" : level;
+    resetMatch();
+    g.server = -1;
+    strike(g, -1, { ...neutral, power: 0.9 });
+    const detector = swingDetector(racketControls(input => {
+      if (motionWindow(g)) strike(g, 1, input);
+    }).motion);
+    const opening = swingGuide(g)!.seconds;
+    const start = opening - 0.125;
+    assert.ok(start > 0);
+    const began = g.time;
+    for (const [i, force] of [9, 11, 12].entries()) {
+      while (g.time - began < start + i * 0.016) advance(g, step);
+      detector.sample({ ...motion, forward: force, force }, g.time * 1000, motionWindow(g, 0.035));
+    }
+    advance(g, 0.01);
+    assert.equal(swingGuide(g)?.open, false);
+    detector.flush();
+    assert.ok(g.pending && g.pending !== "miss", level);
+    assert.equal(swingGuide(g), null);
+    strike(g, 1, examples.Lob);
+    for (let i = 0; i < 200 && g.lastHit === -1; i++) advance(g, step);
+    assert.equal(g.rally, 2);
+    assert.equal(g.myShot, "Drive");
+  }
+});
+
+test("late input uses the last reachable position, never a different ball or an impossible contact", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const side of [-1, 1] as const) {
+    resetMatch();
+    g.server = side;
+    strike(g, side, { ...neutral, power: 0.9 });
+    const receiver = side === 1 ? -1 : 1;
+    while (g.eta > -0.09) advance(g, step);
+    const { x, y, z } = g.lastReach;
+    assert.ok(Math.abs(g.ball.z - z) > 0.1);
+    assert.ok(canSwing(g));
+    strike(g, receiver, neutral);
+    advance(g, step);
+    assert.equal(g.rally, 2);
+    assert.deepEqual([g.ball.x, g.ball.y, g.ball.z], [x, y, z]);
+    assert.equal(g.lastReach.eta, Infinity);
+    g.reachLimit = -1;
+    assert.equal(canSwing(g), false);
+    assert.equal(swingGuide(g), null);
+    assert.equal(motionWindow(g), false);
+  }
 });
 
 test("late green-cue phone swings can still reach the ball after capture and transmission", () => {

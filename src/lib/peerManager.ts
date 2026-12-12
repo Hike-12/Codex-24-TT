@@ -70,7 +70,7 @@ export function syncRacketWindow() {
   const phone = sessions.racket;
   if (!phone.ready || !phone.motion) return;
   const g = gameStateRef.current;
-  const lead = 0.02 + Math.min(0.08, (phone.rtt ?? 0) / 2000);
+  const lead = peakWindowMs / 1000 + Math.min(0.08, (phone.rtt ?? 0) / 2000);
   const listening = !g.phoneStandby && motionWindow(g, lead);
   if (phone.listening === listening) return;
   phone.listening = listening;

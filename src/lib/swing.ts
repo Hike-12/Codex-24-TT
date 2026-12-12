@@ -145,45 +145,49 @@ function alignedPush(a: MotionSample, b: MotionSample) {
     a.forward * b.forward + a.lateral * b.lateral + a.vertical * b.vertical > 0.5 * a.force * b.force;
 }
 
-function sameStroke(a: MotionSample, b: MotionSample) {
+function alignedTurn(a: MotionSample, b: MotionSample, threshold = 65) {
   const u = angularSpeed(a), v = angularSpeed(b);
-  return alignedPush(a, b) || (u >= 65 && v >= 65 &&
-    a.pitchRate * b.pitchRate + a.turnRate * b.turnRate + a.bankRate * b.bankRate > 0.5 * u * v);
+  return u >= threshold && v >= threshold &&
+    a.pitchRate * b.pitchRate + a.turnRate * b.turnRate + a.bankRate * b.bankRate > 0.5 * u * v;
 }
 
-export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boolean) => void) {
+export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boolean, turning: boolean) => void) {
   let armed = true, lastSwing = -Infinity;
   let previousAt = -Infinity, previousLateral = 0, minimum = Infinity;
   let previous: MotionSample | undefined;
-  let preparation: MotionSample | undefined;
+  let preparation: { motion: MotionSample; low: number } | undefined;
   let pending: {
     first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
-    lateral: number; samples: number; deliberate: boolean;
+    lateral: number; samples: number; deliberate: boolean; turning: boolean;
     vertical: number; forceSum: number;
   } | undefined;
 
   function flush() {
     if (!pending) return;
-    const { first, fastest, push, lateral, samples, deliberate, vertical, forceSum } = pending;
+    const { first, fastest, push, lateral, samples, deliberate, turning, vertical, forceSum } = pending;
     pending = undefined;
     // One isolated accelerometer spike is not evidence of a sideways sweep.
     const sweep = samples >= 2 ? lateral / samples / 17 : 0;
     // Peak force determines pace. Use the path through the capture window
     // for lift so one noisy frame at peak force can't turn a drive into a lob.
     const path = forceSum ? { ...push, vertical: vertical / forceSum * push.force } : push;
-    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, path, sweep), lastSwing, deliberate);
+    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, path, sweep), lastSwing, deliberate, turning);
   }
 
-  function sample(motion: MotionSample, now: number, listening = true) {
+  function sample(motion: MotionSample, now: number, listening = true, gain = 1) {
     const speed = angularSpeed(motion);
     const { force } = motion;
     const gap = now - previousAt;
-    // Returning to a ready position must not spend the next stroke's cooldown.
-    // If that movement crosses the opening cue, wait for it to settle or
-    // reverse so an ongoing backswing cannot play the ball on its own.
-    const continuing = preparation && gap <= 80 && sameStroke(preparation, motion);
-    if (!listening || continuing) {
-      preparation = continuing || speed >= 120 || force >= 8.5 ? motion : undefined;
+    // Low sensitivity should soften pace and aim without requiring twice
+    // the physical effort just to register a stroke.
+    const effort = Math.max(speed / 120, force / 8.5) * Math.max(1, 0.8 / gain);
+    // A steady backswing is still preparation. A fresh acceleration or
+    // change in the dominant motion axis can start a stroke across the cue.
+    const continuing = preparation && gap <= 80 &&
+      (force / 8.5 > speed / 120 ? alignedPush(preparation.motion, motion) : alignedTurn(preparation.motion, motion));
+    const low = continuing ? Math.min(preparation!.low, effort) : effort;
+    if (!listening || (continuing && effort < low + 0.4)) {
+      preparation = continuing || effort >= 1 ? { motion, low: listening ? low : effort } : undefined;
       pending = undefined;
       previous = undefined;
       previousAt = now;
@@ -200,7 +204,10 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     if (pending) {
       // A fast reversal is braking, not a new direction for this stroke.
       const { first } = pending;
-      if (elapsed >= 5 && sameStroke(first, motion)) pending.deliberate = true;
+      if (elapsed >= 5) {
+        if (alignedPush(first, motion) || alignedTurn(first, motion)) pending.deliberate = true;
+        if (alignedTurn(first, motion, 110)) pending.turning = true;
+      }
       if (speed > pending.speed &&
           first.pitchRate * motion.pitchRate + first.turnRate * motion.turnRate + first.bankRate * motion.bankRate >= 0) {
         pending.fastest = motion;
@@ -224,19 +231,23 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     // A 30 Hz device may only deliver one sample after the trigger.
     // Count a consistent lead-in without extending the capture window.
     const lead = gap <= 40 && previousLateral * lateral > 0 ? previousLateral : 0;
-    const deliberate = !!previous && gap >= 5 && gap <= 40 && sameStroke(previous, motion);
+    const recent = gap >= 5 && gap <= 40 ? previous : undefined;
+    const push = !!recent && alignedPush(recent, motion);
+    const turn = !!recent && alignedTurn(recent, motion);
     // A 30 Hz phone can straddle the peak. Accept two aligned near-peak
     // pushes one frame apart without lowering the single-sample threshold.
-    const sustained = gap >= 25 && gap <= 40 && previous && previous.force >= 7.5 &&
-      force >= 7.5 && alignedPush(previous, motion);
-    const strength = Math.max(speed / 120, force / 8.5, sustained ? 1 : 0);
+    const sustained = push && gap >= 25 && recent.force >= 7.5 && force >= 7.5;
+    // A lighter swing is convincing when both sensors agree for two frames.
+    const combined = push && turn && force >= 5.5 && speed >= 80;
+    const strength = Math.max(effort, sustained || combined ? 1 : 0);
     previous = motion;
     previousLateral = lateral;
     previousAt = now;
     minimum = elapsed < 300 ? strength : Math.min(minimum, strength);
     if (elapsed >= 320 && (sparse || minimum < 1 || strength >= minimum + 0.35)) armed = true;
     if (!armed || elapsed < 300 || strength < 1) return false;
-    pending = { first: motion, fastest: motion, push: motion, speed, deliberate,
+    pending = { first: motion, fastest: motion, push: motion, speed, deliberate: push || turn,
+      turning: !!recent && alignedTurn(recent, motion, 110),
       vertical: force >= 4 ? motion.vertical : 0, forceSum: force >= 4 ? force : 0,
       lateral: lateral + lead, samples: lead ? 2 : lateral ? 1 : 0 };
     armed = false;

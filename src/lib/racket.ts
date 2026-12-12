@@ -46,10 +46,13 @@ export function racketControls(send: (input: ShotInput) => void) {
     if (tappedAt >= pressedAt) boost(tappedAt);
   }
 
-  function motion(raw: Stroke, at: number, deliberate: boolean) {
-    // A screen tap itself can shake the accelerometer. Ignore the knock,
-    // including a sensor event delivered just ahead of pointerdown.
-    if (at >= pressedAt - 10 && at < pressedAt + 95) return;
+  function motion(raw: Stroke, at: number, deliberate: boolean, turning = false) {
+    // A tap can knock the accelerometer. Independent, sustained rotation
+    // still earns a normal return, never a simultaneous tap-to-smash.
+    if (at >= pressedAt - 10 && at < pressedAt + 95) {
+      if (turning) move(raw, at, false);
+      return;
+    }
     move(raw, at, deliberate);
   }
 

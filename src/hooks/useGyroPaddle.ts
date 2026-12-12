@@ -9,7 +9,7 @@ type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 const sensitivityKey = "spin-sensitivity";
 
-const listenLocally = () => motionWindow(gameStateRef.current, 0.02);
+const listenLocally = () => motionWindow(gameStateRef.current, peakWindowMs / 1000);
 
 export function useGyroPaddle(onSwing: (input: ShotInput) => void = playMotion, listening = listenLocally) {
   const [controls] = useState(() => racketControls(onSwing));
@@ -124,7 +124,7 @@ export function useGyroPaddle(onSwing: (input: ShotInput) => void = playMotion, 
           active.current = true;
           setMode("gyro");
         }
-        if (detector.sample(motion, now, listening())) {
+        if (detector.sample(motion, now, listening(), gain.current)) {
           window.clearTimeout(timer);
           timer = window.setTimeout(detector.flush, peakWindowMs);
         }

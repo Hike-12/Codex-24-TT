@@ -40,6 +40,7 @@ function match() {
     time: 0, accumulator: 0, delay: 0, startIn: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     landed: false, rally: 0, eta: 0, reachLimit: Infinity, secondServe: false, call: "" as Call,
+    lastReach: { x: 0, y: 0, z: 0, eta: Infinity },
     shotKmh: 0, myKmh: 0, shotName: "" as typeof shotNames[number], myShot: "" as typeof shotNames[number],
     pending: null as (Stroke & { timing: number }) | "miss" | null,
     ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false },

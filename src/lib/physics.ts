@@ -11,12 +11,17 @@ const recovering = (p: Player) => p.swing > 0.16;
 // Timing is in seconds on either side of predicted contact. Recovery is
 // the fraction of lateral displacement retained after hitting on the run.
 export const tempo = {
-  rookie: { speed: 1, early: 0.48, late: 0.17, sprint: 9, recovery: 0.28 },
-  club: { speed: 1.08, early: 0.39, late: 0.14, sprint: 9, recovery: 0.28 },
-  pro: { speed: 1.22, early: 0.265, late: 0.095, sprint: 7.2, recovery: 0.5 },
-  elite: { speed: 1.33, early: 0.2, late: 0.075, sprint: 7.2, recovery: 0.5 },
-  online: { speed: 1.27, early: 0.245, late: 0.1, sprint: 7.2, recovery: 0.5 },
+  rookie: { speed: 1, early: 0.56, late: 0.17, sprint: 9, recovery: 0.28 },
+  club: { speed: 1.08, early: 0.48, late: 0.14, sprint: 9, recovery: 0.28 },
+  pro: { speed: 1.22, early: 0.395, late: 0.125, sprint: 7.2, recovery: 0.5 },
+  elite: { speed: 1.33, early: 0.34, late: 0.115, sprint: 7.2, recovery: 0.5 },
+  online: { speed: 1.27, early: 0.38, late: 0.125, sprint: 7.2, recovery: 0.5 },
 };
+
+// A player anticipating green can commit a little early. On the other end,
+// allow for peak capture and transit after the last actual racket contact.
+const swingBuffer = 0.1;
+const contactGrace = 0.07;
 
 function matchTempo(g: Game) {
   if (g.role === "host" || g.role === "guest") return tempo.online;
@@ -29,15 +34,22 @@ export function startCountdown(g: Game) {
   else g.phase = "countdown";
 }
 
+function earlyWindow(g: Game) {
+  return matchTempo(g).early * (g.ball.hot ? 0.96 : 1);
+}
+
+function lateWindow(g: Game) {
+  return Math.min(matchTempo(g).late, g.reachLimit + contactGrace);
+}
+
 function opensIn(g: Game) {
-  const early = matchTempo(g).early * (g.ball.hot ? 0.88 : 1);
   const recovery = (player(g, opposite(g.lastHit)).swing - 0.16) / 2.8;
-  return Math.max(g.eta - early, recovery);
+  return Math.max(g.eta - earlyWindow(g), recovery);
 }
 
 export function canSwing(g: Game, lead = 0) {
-  return g.phase === "rally" && !g.pending && opensIn(g) <= lead &&
-    g.eta >= -Math.min(matchTempo(g).late, g.reachLimit);
+  return g.phase === "rally" && !g.pending && g.reachLimit >= 0 &&
+    opensIn(g) <= lead && g.eta >= -lateWindow(g);
 }
 
 // Listening can start just ahead of contact eligibility to cover transport
@@ -45,22 +57,22 @@ export function canSwing(g: Game, lead = 0) {
 export function motionWindow(g: Game, lead = 0) {
   if (g.role === "demo") return !!g.onPractice;
   if (g.phase === "ready") return g.server === 1;
-  return g.lastHit === -1 && canSwing(g, lead);
+  return g.lastHit === -1 && canSwing(g, swingBuffer + lead);
 }
 
 // The helper and contact adjudication share all timing rules, including
 // recovery, the shorter smash window and the guest's corrected ETA.
 export function swingGuide(g: Game, inputDelay = 0) {
   if (g.phase !== "rally" || g.lastHit !== -1 || g.pending || !Number.isFinite(g.eta)) return null;
-  const { early, late: maxLate } = matchTempo(g);
-  const late = Math.min(maxLate, g.reachLimit);
+  if (g.reachLimit < 0) return null;
+  const late = lateWindow(g);
   // A tap can be sent immediately. A motion swing needs time to capture
   // its peak. Show only the interval that is safe for both methods.
   const remaining = g.eta + late - inputDelay;
   const until = opensIn(g);
   if (remaining <= 0 || remaining <= until) return null;
   const open = until <= 0;
-  const window = early * (g.ball.hot ? 0.88 : 1) + late - inputDelay;
+  const window = earlyWindow(g) + late - inputDelay;
   return {
     open,
     seconds: open ? remaining : until,
@@ -115,7 +127,7 @@ export function strike(g: Game, side: Side, shot: ShotInput) {
     launch(g, side, shot, 0);
   } else if (g.phase === "rally" && g.lastHit !== side && !g.pending) {
     const p = player(g, side);
-    if (canSwing(g)) {
+    if (canSwing(g, swingBuffer) && !recovering(p)) {
       g.pending = { ...shot, timing: g.eta };
     } else if (!recovering(p)) {
       p.swing = 1;
@@ -161,6 +173,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   // A fault or let has no upcoming racket contact.
   g.eta = incoming?.time ?? Infinity;
   g.reachLimit = Infinity;
+  g.lastReach.eta = Infinity;
   g.call = "";
   g.landed = false;
   g.lastHit = side;
@@ -222,9 +235,25 @@ function rally(g: Game) {
   if (g.landed && g.eta <= 0) {
     if (g.pending === "miss") return point(g, g.lastHit, "Missed");
     const botReturns = automatic && (g.role === "demo" || !g.botMiss);
-    if (g.role !== "demo" && (g.pending || botReturns) && !inReach(b, p, side)) {
-      p.swing = 1;
-      return point(g, g.lastHit, "Missed");
+    const reachable = inReach(b, p, side);
+    if (!automatic && reachable && !g.pending) {
+      // Remember only positions the racket really reached on this bounce.
+      // The live ball keeps moving while the input is in transit.
+      const last = g.lastReach;
+      last.x = b.x;
+      last.y = b.y;
+      last.z = b.z;
+      last.eta = g.eta;
+    }
+    if (g.role !== "demo" && (g.pending || botReturns) && !reachable) {
+      const last = g.lastReach;
+      if (automatic || last.eta - g.eta > contactGrace) {
+        p.swing = 1;
+        return point(g, g.lastHit, "Missed");
+      }
+      b.x = last.x;
+      b.y = last.y;
+      b.z = last.z;
     }
     if (botReturns) {
       const power = g.role === "demo"
