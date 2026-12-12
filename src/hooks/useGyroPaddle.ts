@@ -5,6 +5,7 @@ import { playStroke } from "@/lib/peerManager";
 
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
+const sensitivityKey = "spin-sensitivity";
 
 export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
   const [mode, setMode] = useState<Mode>("pointer");
@@ -15,21 +16,34 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
   const cleanup = useRef(() => {});
   const request = useRef(0);
 
-  useEffect(() => {
-    try {
-      const saved = Number(localStorage.getItem("spin-sensitivity"));
-      const { min, max, step } = sensitivityRange;
-      if (saved >= min && saved <= max && saved % step === 0) {
-        gain.current = saved / 100;
-        setSensitivity(saved);
-      }
-    } catch { /* Private browsing can disable storage. */ }
-  }, []);
-
-  function changeSensitivity(value: number) {
+  const applySensitivity = useCallback((value: number) => {
     gain.current = value / 100;
     setSensitivity(value);
-    try { localStorage.setItem("spin-sensitivity", String(value)); } catch { /* Keep the session setting. */ }
+  }, []);
+
+  useEffect(() => {
+    function restore() {
+      try {
+        const value = Number(localStorage.getItem(sensitivityKey));
+        const { min, max, step } = sensitivityRange;
+        applySensitivity(value >= min && value <= max && value % step === 0 ? value : 100);
+      } catch { /* Private browsing can disable storage. */ }
+    }
+    function sync(event: StorageEvent) {
+      if (event.key === sensitivityKey || event.key === null) restore();
+    }
+    restore();
+    window.addEventListener("storage", sync);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [applySensitivity]);
+
+  function changeSensitivity(value: number) {
+    applySensitivity(value);
+    try { localStorage.setItem(sensitivityKey, String(value)); } catch { /* Keep the session setting. */ }
   }
 
   const disable = useCallback(() => {
