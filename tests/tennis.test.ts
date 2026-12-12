@@ -510,7 +510,8 @@ test("running speed varies by bot level while both human baselines stay equal", 
 
 test("grip uses the calibrated phone frame even through a yaw wrap", () => {
   const neutralGrip = calibrateGrip(359, 85, -15);
-  assert.deepEqual(neutralGrip(1, 85, -15), { roll: 0, tilt: 0 });
+  const { roll, tilt } = neutralGrip(1, 85, -15);
+  assert.deepEqual({ roll, tilt }, { roll: 0, tilt: 0 });
   const right = neutralGrip(359, 85, 17.5);
   assert.ok(Math.abs(right.roll - 0.5) < 1e-6);
   assert.equal(right.tilt, 0);
@@ -518,6 +519,27 @@ test("grip uses the calibrated phone frame even through a yaw wrap", () => {
   for (const rate of [249, 251]) {
     const shot = strokeFromPeak({ ...motion, turnRate: 195, bankRate: -rate }, motion);
     assert.ok(shot.across === 0);
+  }
+});
+
+test("recentering with a sideways lean keeps forward pushes straight and arm sweeps on the chosen side", () => {
+  // A portrait phone tilted about the player's forward axis can report
+  // yaw and gamma changes of 90 degrees even for a tiny sideways lean.
+  for (const lean of [-35, -15, -2, 2, 15, 35]) {
+    const rad = Math.PI / 180;
+    const c = Math.cos(lean * rad), s = Math.sin(lean * rad);
+    const bank = 90 * Math.sign(lean), yaw = 180 - bank, pitch = 90 - Math.abs(lean);
+    const grip = calibrateGrip(yaw, pitch, bank);
+    const { tilt, roll, turn } = grip(yaw, pitch, bank);
+    for (const side of [-1, 0, 1]) {
+      const m = readMotion({
+        acceleration: { x: 10 * c * side, y: 10 * s * side, z: -10 },
+        rotationRate: { alpha: 210 * c, beta: 210 * s, gamma: 0 },
+      } as DeviceMotionEvent, pitch * rad, bank * rad, tilt, roll, 1, turn)!;
+      assert.ok(Math.abs(m.lateral - 10 * side) < 1e-6);
+      assert.ok(Math.abs(m.pitchRate - 210) < 1e-6);
+      assert.ok(Math.abs(m.vertical) + Math.abs(m.turnRate) + Math.abs(m.bankRate) < 1e-6);
+    }
   }
 });
 

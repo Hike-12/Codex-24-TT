@@ -57,6 +57,9 @@ export function calibrateGrip(alpha: number, beta: number, gamma: number) {
   const rx = Math.cos(gamma * rad);
   const ry = Math.sin(beta * rad) * nx;
   const rz = -Math.cos(beta * rad) * nx;
+  // A sideways lean near upright can change reported yaw by 90 degrees.
+  // Use the horizontal direction of the phone's right edge at calibration.
+  const headingOffset = Math.hypot(rx, ry) < 0.01 ? 0 : Math.atan2(ry, rx);
   return (yaw: number, pitch: number, bank: number) => {
     const turn = (alpha - yaw) * rad;
     const x = nx * Math.cos(turn) - ny * Math.sin(turn);
@@ -69,6 +72,7 @@ export function calibrateGrip(alpha: number, beta: number, gamma: number) {
     const lean = wristAngle(Math.asin(clamp(tip, -1, 1)) / rad);
     const face = wristAngle(bank - Math.atan2(x, normal) / rad);
     return {
+      turn: -turn - headingOffset,
       roll: Math.abs(lean) > Math.abs(face) ? lean : face,
       tilt: wristAngle(-Math.asin(clamp(up, -1, 1)) / rad),
     };

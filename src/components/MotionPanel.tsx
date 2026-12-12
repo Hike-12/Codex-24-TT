@@ -7,7 +7,7 @@ const guides = {
   Drive: { start: 18, end: 0, tip: "Swing forward at waist height. Keep your wrist level for a flat, deep drive." },
   Topspin: { start: 42, end: -24, tip: "Brush up and forward with the top of the phone tipped away. The ball dips sooner." },
   Slice: { start: -44, end: 18, tip: "Start high and cut down gently. Backspin slows the ball and keeps the bounce low." },
-  Lob: { start: 48, end: -46, tip: "Lift your hand steeply with the screen tipped up. The ball loops high and deep." },
+  Lob: { start: 48, end: -46, tip: "Lift steeply and tip the top of the phone toward you for a high, deep arc." },
   Smash: { start: -24, end: 2, tip: "Snap forward fast with a firm wrist. Too much power can send the ball long." },
 };
 const lanes = [

@@ -14,6 +14,7 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
   const gain = useRef(1);
   const active = useRef(false);
   const cleanup = useRef(() => {});
+  const recenter = useRef(() => {});
   const request = useRef(0);
 
   const applySensitivity = useCallback((value: number) => {
@@ -59,6 +60,10 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
   }, []);
 
   async function calibrate() {
+    if (active.current) {
+      recenter.current();
+      return;
+    }
     disable();
     const id = request.current;
     setMode("calibrating");
@@ -74,26 +79,37 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       if (!motion || rate === "denied") return setMode("unavailable");
 
       let grip: ReturnType<typeof calibrateGrip> | undefined;
-      const detector = swingDetector(onSwing);
-      const wrist = wristHistory();
+      let detector = swingDetector(onSwing);
+      let wrist = wristHistory();
       let timer = 0;
-      let pitch = Math.PI / 2, bank = 0, heading = 0, turn = 0;
+      let lastPose: DeviceOrientationEvent | undefined;
+      let settleUntil = 0;
+      let pitch = Math.PI / 2, bank = 0, turn = 0;
       function orient(e: DeviceOrientationEvent) {
         if (e.beta === null || e.gamma === null) return;
         if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
+        lastPose = e;
+        const now = performance.now();
         pitch = e.beta * Math.PI / 180;
         bank = e.gamma * Math.PI / 180;
         const yaw = Number.isFinite(e.alpha) ? e.alpha! : 0;
-        if (!grip) {
-          heading = yaw;
-          grip = calibrateGrip(yaw, e.beta, e.gamma);
-        }
-        turn = (yaw - heading) * Math.PI / 180;
-        const { roll, tilt } = grip(yaw, e.beta, e.gamma);
-        wrist.record(performance.now(), roll, tilt);
+        if (!grip || now < settleUntil) grip = calibrateGrip(yaw, e.beta, e.gamma);
+        const pose = grip(yaw, e.beta, e.gamma);
+        turn = pose.turn;
+        wrist.record(now, pose.roll, pose.tilt);
       }
+      recenter.current = () => {
+        // A stationary phone may report its final angle just before the tap.
+        // Reuse it and accept the next few sensor frames as the grip settles.
+        window.clearTimeout(timer);
+        detector = swingDetector(onSwing);
+        wrist = wristHistory();
+        settleUntil = performance.now() + 50;
+        if (lastPose) orient(lastPose);
+      };
       function sample(e: DeviceMotionEvent) {
         const now = performance.now();
+        if (now < settleUntil) return;
         const { tilt, roll } = wrist.before(now);
         const motion = readMotion(e, pitch, bank, tilt, roll, gain.current, turn);
         if (!motion) return;
@@ -115,6 +131,7 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
         }
       }, 1500);
       cleanup.current = () => {
+        recenter.current = () => {};
         window.clearTimeout(timeout);
         window.clearTimeout(timer);
         window.removeEventListener("deviceorientation", orient);

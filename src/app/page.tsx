@@ -322,8 +322,9 @@ export default function Game() {
           <SensitivityControl value={gyro.sensitivity} onChange={gyro.changeSensitivity} />
           <button className="secondary" disabled={gyro.mode === "calibrating"} onClick={() => {
             unlockAudio();
-            calibrating.current = true;
+            calibrating.current = gyro.mode !== "gyro";
             void gyro.calibrate();
+            if (gyro.mode === "gyro") finishSetup();
           }}>{gyro.mode === "calibrating" ? "Hold still" : screen === "calibrate" ? "Calibrate" : "Recenter"}</button>
           {online && screen === "calibrate" &&
             <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
