@@ -165,9 +165,11 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
         state.send(Uint8Array.of(1, nonce));
       }
     }
+    // Keep the original cadence across occasional long render frames. Drop
+    // accumulated time after a stall instead of queueing old snapshots.
     next += interval;
-    if (next <= now) next = now + interval;
-    timer = window.setTimeout(tick, next - now);
+    if (now - next > 100) next = now + interval;
+    timer = window.setTimeout(tick, Math.max(0, next - performance.now()));
   }
   tick();
   return () => {

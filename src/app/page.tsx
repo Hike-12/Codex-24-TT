@@ -24,6 +24,7 @@ export default function Game() {
   const [sound, setAudio] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const gyro = useGyroPaddle();
+  const disableGyro = gyro.disable;
   const g = gameStateRef.current;
   const menu = screen === "menu";
   const online = g.role === "host" || g.role === "guest";
@@ -32,7 +33,7 @@ export default function Game() {
   const syncPhase = useCallback(() => setPhase(gameStateRef.current.phase), []);
 
   function back(tab: "ai" | "online") {
-    gyro.disable();
+    disableGyro();
     leaveRoom();
     g.role = "demo";
     setRemoteReady(false);
@@ -52,6 +53,7 @@ export default function Game() {
         setScreen("calibrate");
         window.history.replaceState(null, "", "/");
       } else {
+        disableGyro();
         gameStateRef.current.role = "demo";
         setScreen("menu");
         setLobby(status);
@@ -62,7 +64,7 @@ export default function Game() {
       if (ping.current) ping.current.textContent = ms + " ms";
     }, () => setRemoteReady(true));
     gameStateRef.current.role = "demo";
-  }, []);
+  }, [disableGyro]);
 
   useEffect(() => {
     const room = new URLSearchParams(location.search).get("room")?.toUpperCase();
@@ -191,7 +193,7 @@ export default function Game() {
           }}>{gyro.mode === "calibrating" ? "Hold still" : screen === "calibrate" ? "Calibrate" : "Recenter"}</button>
           <button className="secondary" onClick={() => {
             unlockAudio();
-            gyro.disable();
+            disableGyro();
             g.playerPaddle.target = 0;
             finishSetup();
           }}><MousePointer2 />Use mouse or touch</button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
 import { armSmash, clamp, gameStateRef } from "@/lib/gameRef";
 
@@ -11,13 +11,13 @@ export function useGyroPaddle() {
   const neutral = useRef<Quaternion | null>(null);
   const request = useRef(0);
 
-  function disable() {
+  const disable = useCallback(() => {
     request.current++;
     active.current = false;
     neutral.current = null;
     gameStateRef.current.playerPaddle.tilt = 0;
     setMode("pointer");
-  }
+  }, []);
 
   async function calibrate() {
     const id = ++request.current;
