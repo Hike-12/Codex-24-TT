@@ -95,7 +95,7 @@ h1 svg { width: 60px; height: 52px; margin-right: 4px }
 .sport { color: var(--accent); border-left: var(--border); padding-left: 18px; letter-spacing: .16em; font-weight: 800 }
 .card { background: white; border: var(--border); border-radius: 6px; color: inherit; box-shadow: 0 18px 46px #12234824 }
 .modes { border-inline: 0; border-radius: 0; box-shadow: none; container-type: inline-size }
-nav { display: grid; grid-template-columns: 25% 46% 29%; border-bottom: var(--border) }
+nav { display: grid; grid-template-columns: repeat(2, 1fr); border-bottom: var(--border) }
 nav button {
   font-size: 14px;
   letter-spacing: .01em;

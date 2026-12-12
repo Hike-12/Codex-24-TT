@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import {
   Activity, ArrowRight, Bot, Check, CircleHelp, Copy, Link2, LoaderCircle,
-  Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
+  Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, X,
 } from "lucide-react";
 import { botLevels } from "@/lib/aiBot";
 import type { Difficulty } from "@/lib/gameRef";
@@ -57,9 +57,6 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
       <section className="card modes" aria-label="Match setup">
         <nav aria-label="Match mode">
           <button aria-pressed={state === "ai"} onClick={() => switchMode("ai")}><Bot />VS AI</button>
-          <button aria-pressed={state !== "ai" && state !== "motion"} onClick={() => {
-            if (state === "ai" || state === "motion") switchMode("online");
-          }}><Users />1V1 ONLINE / LAN</button>
           <button aria-pressed={state === "motion"} onClick={() => {
             if (state !== "motion") switchMode("motion");
           }}><Activity />Motion</button>
