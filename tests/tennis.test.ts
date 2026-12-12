@@ -610,6 +610,71 @@ function atContact(side: Side) {
   return g;
 }
 
+test("bots can miss long, wide or into the net through normal ball flight at every level", t => {
+  let seed = 821;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const g = gameStateRef.current;
+  g.role = "solo";
+  for (const level of ["rookie", "club", "pro", "elite"] as const) {
+    g.difficulty = level;
+    const calls = new Set<string>();
+    const errors = [0, 0], contacts = [0, 0];
+    for (let i = 0; i < 1200; i++) {
+      resetMatch();
+      atContact(-1);
+      g.rally = 1;
+      g.eta = 0.8;
+      const pressure = i % 2;
+      g.ball.hot = !!pressure;
+      g.opponentPaddle.target = pressure * 4;
+      planReturn(g);
+      if (g.botMiss) continue;
+      contacts[pressure]!++;
+      g.eta = 0;
+      advance(g, step);
+      assert.equal(g.lastHit, -1);
+      assert.equal(g.localScore, 0);
+      if (Number.isFinite(g.eta)) continue;
+      assert.equal(swingGuide(g), null);
+      for (let tick = 0; tick < 960 && g.phase === "rally"; tick++) advance(g, step);
+      assert.equal(g.localScore, 1);
+      assert.equal(g.awayScore, 0);
+      if (g.call === "Long") assert.ok(g.ball.z > halfLength + radius);
+      if (g.call === "Wide") assert.ok(Math.abs(g.ball.x) > halfWidth + radius);
+      if (g.call === "Net") assert.equal(g.ball.z, 0);
+      calls.add(g.call);
+      errors[pressure]!++;
+    }
+    for (const call of ["Long", "Wide", "Net"]) assert.ok(calls.has(call), level + " " + call);
+    const calm = errors[0]! / contacts[0]!, rushed = errors[1]! / contacts[1]!;
+    assert.ok(calm < rushed && rushed < 0.35, level + " " + calm + " vs " + rushed);
+  }
+});
+
+test("a bot can fault, take a safer second serve and lose a point on a double fault", t => {
+  const g = gameStateRef.current;
+  g.role = "solo";
+  g.difficulty = "club";
+  let seed = 91;
+  t.mock.method(Math, "random", () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const faults = [0, 0];
+  for (const attempt of [0, 1] as const) {
+    for (let i = 0; i < 500; i++) {
+      resetMatch();
+      g.server = -1;
+      g.secondServe = attempt === 1;
+      advance(g, step);
+      if (Number.isFinite(g.eta)) continue;
+      for (let tick = 0; tick < 500 && g.phase === "rally"; tick++) advance(g, step);
+      if (g.call === "Let") continue;
+      assert.equal(g.localScore, attempt);
+      assert.equal(g.secondServe, attempt === 0);
+      faults[attempt]!++;
+    }
+  }
+  assert.ok(faults[0]! > faults[1]! && faults[1]! > 0);
+});
+
 test("each player can smash twice, then needs two real returns to recover one smash", () => {
   const g = gameStateRef.current;
   g.role = "host";

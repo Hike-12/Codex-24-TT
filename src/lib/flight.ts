@@ -30,7 +30,7 @@ export function boostDrive(shot: Stroke, id: number): Stroke {
   return { ...shot, power: 0.8 + 0.15 * effort ** 1.6, motionId: undefined };
 }
 
-export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, speedFactor = 1) {
+export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, speedFactor = 1, pitchError = 0) {
   const { power, hand, tilt, roll, across = 0, lift = 0 } = shot;
   const lane = b.x * side;
   const line = Math.abs(lane) < 0.4 ? hand : Math.sign(lane);
@@ -67,7 +67,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const extraDrop = gravity * (factor ** 2 - 1);
   const spinShare = serving ? 0 : 0.4 * (1 - cut);
   const drop = 0.5 * extraDrop * distance * (1 + 2 * air * drag * distance / 3);
-  const pitch = face * radians - (1 - spinShare) * drop / pace ** 2;
+  const pitch = (face + pitchError) * radians - (1 - spinShare) * drop / pace ** 2;
   const flat = pace * Math.cos(pitch);
   b.tape = false;
   b.vy = pace * Math.sin(pitch);

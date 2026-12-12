@@ -45,7 +45,7 @@ function match() {
     ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false },
     playerPaddle: player(1), opponentPaddle: player(-1),
     rings: Array.from({ length: 2 }, () => ({ x: 0, z: 0, age: 1 })),
-    ringIndex: 0, botMiss: false, botDelay: 0, botAim: 0, botPower: 0,
+    ringIndex: 0, botMiss: false, botDelay: 0, botAim: 0, botPower: 0, botPitch: 0,
     effect: { id: 0, sound: "bounce" as Sound, speed: 0, x: 0, z: 0 },
   };
 }

@@ -140,7 +140,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   if (!serving && p.stamina < smashCost && shotShape(shot).name === "Smash") {
     shot = { ...shot, power: 0.68 };
   }
-  g.shotName = hitBall(b, side, shot, timing, serving, speed);
+  g.shotName = hitBall(b, side, shot, timing, serving, speed, bot && !serving ? g.botPitch : 0);
   if (!serving) {
     p.stamina = g.shotName === "Smash" ? p.stamina - smashCost : Math.min(fullStamina, p.stamina + 1);
   }
