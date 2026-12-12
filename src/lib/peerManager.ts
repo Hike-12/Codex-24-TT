@@ -88,16 +88,18 @@ function encode(packet: Int16Array, sequence: number) {
   packet.set([sequence, flags, g.awayScore, g.localScore, b.x * 1000, b.y * 1000, b.z * 1000,
     p.x * 1000, p.z * 1000, q.x * 1000, q.z * 1000, p.hand, q.hand,
     p.swing * 1000, q.swing * 1000, e.id, e.speed * 1000, e.x * 1000, e.z * 1000,
-    // Keep the low four bits for the line call and serve attempt.
-    g.rally, g.eta * 1000, calls.indexOf(g.call) | (g.secondServe ? 8 : 0) | (g.shotKmh << 4)]);
+    // Bits 0–3 hold the call and serve attempt, 4–11 the speed, 12 a missed swing.
+    g.rally, g.eta * 1000, calls.indexOf(g.call) | (g.secondServe ? 8 : 0) |
+    (g.shotKmh << 4) | (g.pending === "miss" ? 4096 : 0)]);
 }
 
 const from = new Float32Array(7), to = new Float32Array(7);
-let sampleTime = 0;
+let sampleTime = 0, guestContactAt = 0;
 
 export function interpolateGuest(now: number) {
   if (!sampleTime) return;
   const g = gameStateRef.current;
+  g.eta = (guestContactAt - now) / 1000;
   const t = clamp((now - sampleTime) / interval, 0, 1);
   const at = (i: number) => from[i]! + (to[i]! - from[i]!) * t;
   g.ball.x = at(0);
@@ -109,7 +111,7 @@ export function interpolateGuest(now: number) {
   g.playerPaddle.z = at(6);
 }
 
-function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
+function applySnapshot(packet: Int16Array, lastEffect: number | undefined, rtt: number) {
   const g = gameStateRef.current;
   const flags = packet[1]!;
   const phase = phases[flags & 7], sound = sounds[flags >> 6];
@@ -139,9 +141,12 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   g.ball.hot = !!(flags & 32);
   g.rally = packet[19]!;
   g.lastHit = g.rally % 2 ? g.server : g.server === 1 ? -1 : 1;
-  g.shotKmh = packet[21]! >>> 4;
+  g.shotKmh = (packet[21]! >>> 4) & 255;
+  g.pending = packet[21]! & 4096 ? "miss" : null;
   if (!g.rally || (phase === "rally" && g.lastHit === 1)) g.myKmh = g.shotKmh;
-  g.eta = packet[20]! / 1000;
+  // Allow for the snapshot travelling out and the stroke travelling back.
+  // This only advances the guest's cue. The host still judges both swings.
+  guestContactAt = now + packet[20]! - Math.min(100, rtt);
   if (lastEffect !== undefined && lastEffect !== packet[15]) {
     impact(g, sound, packet[16]! / 1000, -packet[17]! / 1000, -packet[18]! / 1000);
   }
@@ -158,6 +163,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
   let next = lastPacket;
   let timer: number;
   let pingAt = -Infinity;
+  let rtt = 0;
   let nonce = 0;
   state.onmessage = ({ data }) => {
     if (!(data instanceof ArrayBuffer)) return;
@@ -168,7 +174,9 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
         message[0] = 2;
         state.send(message);
       } else if (message[0] === 2 && message[1] === nonce) {
-        ping(Math.round(performance.now() - pingAt));
+        const ms = Math.round(performance.now() - pingAt);
+        rtt = rtt ? 0.75 * rtt + 0.25 * ms : ms;
+        ping(ms);
       }
       return;
     }
@@ -181,7 +189,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     }
     received = seq;
     lastPacket = performance.now();
-    lastEffect = applySnapshot(packet, lastEffect);
+    lastEffect = applySnapshot(packet, lastEffect, rtt);
   };
   function snapshot() {
     encode(outgoing, sequence++);

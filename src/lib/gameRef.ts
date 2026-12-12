@@ -29,7 +29,7 @@ function match() {
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     landed: false, rally: 0, eta: 0, secondServe: false, call: "" as Call,
     shotKmh: 0, myKmh: 0,
-    pending: null as (Stroke & { timing: number }) | null,
+    pending: null as (Stroke & { timing: number }) | "miss" | null,
     ball: { x: 0.7, y: 1.2, z: 11.8, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false },
     playerPaddle: player(1), opponentPaddle: player(-1),
     rings: Array.from({ length: 2 }, () => ({ x: 0, z: 0, age: 1 })),

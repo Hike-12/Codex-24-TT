@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, step } from "../src/lib/flight";
 import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type Side, type Stroke } from "../src/lib/gameRef";
-import { advance, strike } from "../src/lib/physics";
+import { advance, canSwing, strike } from "../src/lib/physics";
 import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
 const motion = { alpha: 0, beta: 0, gamma: 0, force: 0, vertical: 0, roll: 0, tilt: 0 };
@@ -266,20 +266,91 @@ test("timing still shapes a rolled shot from either side of the court", () => {
   }
 });
 
-test("the first stroke up to 480 ms early is buffered and played exactly once", () => {
+test("Rookie still buffers the first swing up to 480 ms early", () => {
   const g = gameStateRef.current;
-  g.role = "host";
+  g.role = "solo";
+  g.difficulty = "rookie";
   resetMatch();
+  g.server = -1;
+  strike(g, -1, neutral);
+  for (let i = 0; i < 480 && g.eta > 0.48; i++) advance(g, step);
+  assert.ok(g.eta > 0.47 && canSwing(g));
+  strike(g, 1, { ...neutral, power: 1 });
   strike(g, 1, neutral);
-  while (g.eta > 0.485) advance(g, step);
-  strike(g, -1, neutral);
-  assert.equal(g.pending, null);
-  while (g.eta > 0.48) advance(g, step);
-  strike(g, -1, { ...neutral, power: 1 });
-  strike(g, -1, neutral);
   for (let i = 0; i < 125; i++) advance(g, step);
   assert.equal(g.rally, 2);
   assert.ok(g.ball.hot);
+});
+
+test("competitive serves and drives arrive sooner while a full lob retains its arc", () => {
+  const g = gameStateRef.current;
+  function measure(level: "club" | "pro" | "elite" | "online", tilt = 0) {
+    g.role = level === "online" ? "host" : "solo";
+    g.difficulty = level === "online" ? "rookie" : level;
+    resetMatch();
+    g.server = -1;
+    strike(g, -1, { ...neutral, power: 0.9 });
+    const serve = g.eta;
+    for (let i = 0; i < 480 && g.eta > 0.08; i++) advance(g, step);
+    strike(g, 1, { ...neutral, power: 0.68, tilt });
+    for (let i = 0; i < 30 && g.rally === 1; i++) advance(g, step);
+    assert.equal(g.rally, 2);
+    assert.ok(g.eta > 0 && g.eta < 3);
+    return { serve, drive: g.eta, speed: g.myKmh };
+  }
+  const club = measure("club"), pro = measure("pro"), online = measure("online"), elite = measure("elite");
+  for (const key of ["serve", "drive"] as const) {
+    assert.ok(club[key] > pro[key] && pro[key] > online[key] && online[key] > elite[key]);
+  }
+  assert.ok(elite.speed > online.speed && online.speed > pro.speed && pro.speed > club.speed);
+  assert.ok(measure("elite", -1).drive > 1.5);
+});
+
+test("both online baselines reject premature swings and retries but reward a timed return", () => {
+  const g = gameStateRef.current;
+  for (const side of [-1, 1] as const) {
+    const receiver = side === 1 ? -1 : 1;
+    g.role = "host";
+    g.difficulty = side === 1 ? "rookie" : "elite";
+    for (const premature of [true, false]) {
+      resetMatch();
+      g.server = side;
+      strike(g, side, { ...neutral, power: 0.9 });
+      assert.ok(g.eta < 0.7);
+      for (let i = 0; i < 240 && g.eta > 0.3; i++) advance(g, step);
+      assert.equal(canSwing(g), false);
+      if (premature) strike(g, receiver, neutral);
+      for (let i = 0; i < 100 && g.eta > 0.1; i++) advance(g, step);
+      assert.equal(canSwing(g), !premature);
+      strike(g, receiver, neutral);
+      for (let i = 0; i < 30; i++) advance(g, step);
+      assert.equal(g.rally, premature ? 1 : 2);
+      assert.equal(g.call, premature ? "Missed" : "");
+    }
+  }
+});
+
+test("Elite closes the window earlier than Pro and the ball keeps moving at full speed past contact", () => {
+  const g = gameStateRef.current;
+  g.role = "solo";
+  g.difficulty = "elite";
+  resetMatch();
+  g.server = -1;
+  strike(g, -1, neutral);
+  for (let i = 0; i < 480 && g.eta > 0.21; i++) advance(g, step);
+  assert.equal(canSwing(g), false);
+  g.difficulty = "pro";
+  assert.equal(canSwing(g), true);
+  g.difficulty = "elite";
+  for (let i = 0; i < 60 && g.eta > 0; i++) advance(g, step);
+  const expected = { ...g.ball };
+  fly(expected, step, 1);
+  advance(g, step);
+  assert.deepEqual(g.ball, expected);
+  for (let i = 0; i < 20; i++) advance(g, step);
+  strike(g, 1, neutral);
+  assert.equal(g.rally, 1);
+  assert.equal(g.awayScore, 1);
 });
 
 test("baseline drives gain speed and shorten reaction time, with headroom to overhit", () => {
@@ -356,8 +427,9 @@ test("running speed varies by bot level while both human baselines stay equal", 
       resetMatch();
       g.playerPaddle.target = g.opponentPaddle.target = 5;
       for (let i = 0; i < 3; i++) advance(g, 0.1);
-      assert.ok(Math.abs(g.playerPaddle.vx - 9) < 0.05);
-      assert.ok(Math.abs(g.opponentPaddle.vx - (role === "solo" ? cap : 9)) < 0.05);
+      const speed = role === "host" || difficulty === "pro" || difficulty === "elite" ? 7.2 : 9;
+      assert.ok(Math.abs(g.playerPaddle.vx - speed) < 0.05);
+      assert.ok(Math.abs(g.opponentPaddle.vx - (role === "solo" ? cap : speed)) < 0.05);
     }
   }
 });

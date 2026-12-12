@@ -6,6 +6,27 @@ const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
 const player = (g: Game, s: Side) => s === 1 ? g.playerPaddle : g.opponentPaddle;
 
+// Timing is in seconds on either side of predicted contact. Recovery is
+// the fraction of lateral displacement retained after hitting on the run.
+const tempo = {
+  rookie: { speed: 1, early: 0.48, late: 0.17, sprint: 9, recovery: 0.28 },
+  club: { speed: 1.08, early: 0.34, late: 0.12, sprint: 9, recovery: 0.28 },
+  pro: { speed: 1.22, early: 0.235, late: 0.085, sprint: 7.2, recovery: 0.5 },
+  elite: { speed: 1.33, early: 0.185, late: 0.065, sprint: 7.2, recovery: 0.5 },
+  online: { speed: 1.27, early: 0.22, late: 0.09, sprint: 7.2, recovery: 0.5 },
+};
+
+function matchTempo(g: Game) {
+  if (g.role === "host" || g.role === "guest") return tempo.online;
+  return g.role === "demo" ? tempo.rookie : tempo[g.difficulty];
+}
+
+export function canSwing(g: Game) {
+  const { early, late } = matchTempo(g);
+  const recovering = player(g, opposite(g.lastHit)).swing > 0.16;
+  return !recovering && g.pending !== "miss" && g.eta <= early * (g.ball.hot ? 0.88 : 1) && g.eta >= -late;
+}
+
 export function impact(g: Game, sound: Sound, speed: number, x: number, z: number) {
   Object.assign(g.effect, { id: g.effect.id + 1, sound, speed, x, z });
   if (sound === "bounce") {
@@ -38,8 +59,15 @@ export function strike(g: Game, side: Side, shot: Stroke) {
   if (g.phase === "ready" && g.server === side) {
     launch(g, side, shot, 0);
   } else if (g.phase === "rally" && g.lastHit !== side && !g.pending) {
-    if (g.eta <= 0.48) g.pending = { ...shot, timing: g.eta };
-    else player(g, side).swing = 1;
+    const p = player(g, side);
+    if (p.swing > 0.16) return;
+    if (canSwing(g)) {
+      g.pending = { ...shot, timing: g.eta };
+    } else {
+      p.swing = 1;
+      // Once the ball is on its final approach there is no second attempt.
+      if (g.eta <= 0.48) g.pending = "miss";
+    }
   }
 }
 
@@ -60,10 +88,11 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     shot = { ...shot, roll: aim * side / 3.2, tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
-  hitBall(b, side, shot, timing, serving);
+  const { speed, recovery } = matchTempo(g);
+  hitBall(b, side, shot, timing, serving, speed);
   g.shotKmh = Math.round(Math.hypot(b.vx, b.vy, b.vz) * 3.6);
   if (side === 1) g.myKmh = g.shotKmh;
-  const incoming = intercept(b, opposite(side), serving);
+  const incoming = intercept(b, opposite(side), serving, speed);
   g.eta = incoming?.time ?? 5;
   g.call = "";
   g.landed = false;
@@ -74,7 +103,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   // Keep the racket on the ball side after the automatic approach.
   p.hand = serving ? shot.hand : (b.x - p.x) * side < 0 ? -1 : 1;
   p.swing = 1;
-  p.target = p.x * 0.28;
+  p.target = p.x * recovery;
   p.depth = 12;
   if (incoming) {
     receiver.hand = incoming.x * side > 0 ? -1 : 1;
@@ -86,40 +115,39 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   if (!demo) g.onHit?.(side, b.hot ? 2 : 1);
 }
 
-function footwork(p: Player, side: Side, dt: number, wait: boolean, maxSpeed = 9) {
+function footwork(p: Player, side: Side, dt: number, wait: boolean, maxSpeed: number) {
   p.swing = Math.max(0, p.swing - dt * 2.8);
-  const dx = p.target - p.x;
-  const speed = wait ? 0 : clamp(dx * 9, -maxSpeed, maxSpeed);
-  p.vx += (speed - p.vx) * (1 - Math.exp(-20 * dt));
+  // Split the available sprint speed between lateral movement and depth.
+  const vx = (p.target - p.x) * 9;
+  const vz = (side * p.depth - p.z) * 7;
+  const scale = wait ? 0 : maxSpeed / Math.max(maxSpeed, Math.hypot(vx, vz));
+  p.vx += (vx * scale - p.vx) * (1 - Math.exp(-20 * dt));
   p.x += p.vx * dt;
-  if (!wait) p.z += (side * p.depth - p.z) * (1 - Math.exp(-7 * dt));
+  p.z += vz * scale * dt;
 }
 
 function rally(g: Game) {
   const side = opposite(g.lastHit), b = g.ball;
   const p = player(g, side);
   const automatic = g.role === "demo" || (g.role === "solo" && side === -1);
-  // Test reach at the real contact frame. A fast return leaves less time
-  // to start the stroke and can pass the racket during a late swing.
-  if (g.landed && g.eta <= 0 && g.role !== "demo" && (g.pending || (automatic && !g.botMiss))) {
+  if (g.landed && g.eta <= 0) {
+    if (g.pending === "miss") return point(g, g.lastHit, "Missed");
+    const botReturns = automatic && (g.role === "demo" || !g.botMiss);
     const reach = Math.hypot(b.x - p.x, b.z - p.z + side * 0.43);
-    const early = g.pending && g.pending.timing > (b.hot ? 0.41 : 0.48);
-    if (early || reach > 1.56 || b.y > 2.35) {
+    if (g.role !== "demo" && (g.pending || botReturns) && (reach > 1.56 || b.y > 2.35)) {
       p.swing = 1;
       return point(g, g.lastHit, "Missed");
     }
+    if (botReturns) {
+      const power = g.role === "demo" ? (g.rally % 6 === 0 ? 0.9 : 0.25) : g.botPower;
+      return launch(g, side, { hand: p.hand, power, tilt: 0, roll: 0 }, 0);
+    }
+    if (g.pending) return launch(g, side, g.pending, g.pending.timing);
   }
-  if (g.landed && g.eta <= 0 && automatic && (g.role === "demo" || !g.botMiss)) {
-    const power = g.role === "demo" ? (g.rally % 6 === 0 ? 0.9 : 0.25) : g.botPower;
-    return launch(g, side, { hand: p.hand, power, tilt: 0, roll: 0 }, 0);
-  }
-  if (g.landed && g.eta <= 0 && g.pending) return launch(g, side, g.pending, g.pending.timing);
-  if (g.eta < -0.17) return point(g, g.lastHit);
-  // Preserve a little timing forgiveness around the contact frame.
-  const dt = g.eta <= 0 ? step * 0.65 : step;
+  if (g.eta < -matchTempo(g).late) return point(g, g.lastHit);
   g.eta -= step;
   const clipped = b.tape;
-  const event = fly(b, dt, side, g.rally === 1 && !g.landed);
+  const event = fly(b, step, side, g.rally === 1 && !g.landed);
   if (!clipped && b.tape) impact(g, "net", 1, b.x, 0);
   if (!event) return;
   if (g.landed) return point(g, g.lastHit);
@@ -138,9 +166,10 @@ export function advance(g: Game, delta: number) {
     for (const ring of g.rings) ring.age += step;
     if (g.role === "guest") continue;
     g.botDelay -= step;
-    footwork(g.playerPaddle, 1, step, false);
+    const { sprint } = matchTempo(g);
+    footwork(g.playerPaddle, 1, step, false, sprint);
     const solo = g.role === "solo";
-    footwork(g.opponentPaddle, -1, step, solo && g.botDelay > 0, solo ? botRunSpeed(g.difficulty) : 9);
+    footwork(g.opponentPaddle, -1, step, solo && g.botDelay > 0, solo ? botRunSpeed(g.difficulty) : sprint);
     if (g.phase === "ready") {
       g.ball.x = g.server * serviceSide(g) * 0.7;
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;

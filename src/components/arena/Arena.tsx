@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useRef } from "react";
 import { NoToneMapping } from "three";
 import { gameStateRef, type View } from "@/lib/gameRef";
-import { advance } from "@/lib/physics";
+import { advance, canSwing } from "@/lib/physics";
 import { playImpact, playPoint } from "@/lib/audio";
 import { interpolateGuest } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
@@ -52,7 +52,7 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     const score = g.localScore + g.awayScore;
     if (score > points.current && g.role !== "demo") playPoint(g.winner === 1, g.phase === "over", g.rally);
     points.current = score;
-    const incoming = g.phase === "rally" && g.lastHit === -1 && g.eta < 0.38 && g.eta > -0.1;
+    const incoming = g.phase === "rally" && g.lastHit === -1 && canSwing(g);
     if (g.role !== "demo" && (previous.current !== g.phase || incoming !== cue.current)) {
       previous.current = g.phase;
       cue.current = incoming;

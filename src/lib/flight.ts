@@ -7,8 +7,10 @@ const radians = Math.PI / 180;
 // The spin ratio curve and hardcourt response are gameplay approximations.
 const air = 1.21 * Math.PI * radius ** 2 / (2 * 0.057);
 const drag = 0.507;
+const spinLift = air * 0.62 * radius;
+const gravity = 9.81;
 
-export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean) {
+export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, speedFactor = 1) {
   const { power, hand, tilt, roll, across = 0, lift = 0 } = shot;
   const lane = b.x * side;
   const line = Math.abs(lane) < 0.4 ? hand : Math.sign(lane);
@@ -26,22 +28,32 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const driveSpeed = 14 + 28 * power - 0.7 * approach;
   const lobSpeed = 15.2 + 3 * power - 0.48 * approach;
   const arc = lob * (1 + 0.48 * power * (1 - lob));
-  const pace = serving ? 22 + 22 * power : 1 / ((1 - arc) / driveSpeed + arc / lobSpeed);
+  const baseSpeed = serving ? 22 + 22 * power : 1 / ((1 - arc) / driveSpeed + arc / lobSpeed);
+  const factor = serving ? speedFactor : 1 + (speedFactor - 1) * (1 - arc) ** 2;
+  const pace = baseSpeed * factor;
   // These launch curves are fitted to the same drag model below. Soft
   // strokes open the face, while a full flat drive can clear the baseline.
   const drivePitch = 6.5 + 22 * soft ** 3 + 1.7 * soft + 0.55 * power ** 16;
-  const pitch = serving ? -4.33 + 2.2 * soft + 2.2 * soft ** 2 + 2.7 * soft ** 3 - 1.55 * tilt + 1.8 * lift :
+  const face = serving ? -4.33 + 2.2 * soft + 2.2 * soft ** 2 + 2.7 * soft ** 3 - 1.55 * tilt + 1.8 * lift :
     drivePitch + (34 - drivePitch) * lob - 2.6 * Math.max(0, tilt) - 3 * Math.max(0, tilt) ** 4 + 4 * Math.min(0, lift)
     - 0.4 * approach + (3 - 0.6 * (power - 0.45)) * (1 - b.y);
-  const flat = pace * Math.cos(pitch * radians);
+  // Faster shots spend less time falling. Split the compensation between
+  // a flatter face and extra topspin to preserve clearance over the net.
+  const distance = b.z * side + (serving ? 5 : 6 + 5 * power);
+  const extraDrop = gravity * (factor ** 2 - 1);
+  const spinShare = serving ? 0 : 0.4;
+  const drop = 0.5 * extraDrop * distance * (1 + 2 * air * drag * distance / 3);
+  const pitch = face * radians - (1 - spinShare) * drop / pace ** 2;
+  const flat = pace * Math.cos(pitch);
   b.tape = false;
-  b.vy = pace * Math.sin(pitch * radians);
+  b.vy = pace * Math.sin(pitch);
   // Angular velocities in rad/s. A rising brush adds topspin while a
   // sideways cut curves the flight toward the hitter's left or right.
   b.hot = power >= 0.8 && (serving || lob < 0.45);
   b.spin = serving ? 120 + 52 * tilt + 45 * lift :
     (75 + 165 * power + 62 * tilt + 95 * lift) * (1 - lob) + 35 * lob;
-  b.slice = side * (across * 95 + roll * 35);
+  b.spin = b.spin * factor + spinShare * extraDrop * (1 + air * drag * distance / 3) / (spinLift * pace);
+  b.slice = side * (across * 95 + roll * 35) * factor;
 
   // Account for the ball's sideways curve when aiming at the landing spot.
   const receiver = side === 1 ? -1 : 1;
@@ -79,10 +91,10 @@ export function fly(b: Ball, dt: number, receiver: Side, serving = false): Call 
   const { vx, vy, vz } = b;
   const speed = Math.hypot(vx, vy, vz);
   const resistance = air * drag * speed;
-  const magnus = air * Math.min(0.62 * radius, 0.3 * speed / Math.max(1, Math.hypot(b.spin, b.slice)));
+  const magnus = Math.min(spinLift, air * 0.3 * speed / Math.max(1, Math.hypot(b.spin, b.slice)));
   // Lift perpendicular to velocity, including the vertical component on a lob.
   const dx = -resistance * vx + magnus * b.slice * vz * receiver;
-  const dy = -9.81 - resistance * vy - magnus * b.spin * vz * receiver;
+  const dy = -gravity - resistance * vy - magnus * b.spin * vz * receiver;
   const dz = -resistance * vz + magnus * (b.spin * vy - b.slice * vx) * receiver;
   const x = b.x, y = b.y, z = b.z;
   b.vx += dx * dt;
@@ -123,7 +135,7 @@ export function fly(b: Ball, dt: number, receiver: Side, serving = false): Call 
   return "bounce";
 }
 
-export function intercept(ball: Ball, receiver: Side, serving = false) {
+export function intercept(ball: Ball, receiver: Side, serving = false, speedFactor = 1) {
   const b = { ...ball };
   let bounceTime = 0;
   for (let i = 1; i <= 4 / step; i++) {
@@ -133,8 +145,9 @@ export function intercept(ball: Ball, receiver: Side, serving = false) {
     else if (event) return null;
     // Take the ball on the rise, stepping forward for short balls and
     // retreating on deep drives. Never change the actual trajectory.
-    if (bounceTime && time - bounceTime >= 0.145 &&
-        (b.z * receiver >= 11.6 || time - bounceTime >= 0.32 || b.y > 1.3)) {
+    const rise = (time - bounceTime) * speedFactor;
+    if (bounceTime && rise >= 0.145 &&
+        (b.z * receiver >= 11.6 || rise >= 0.32 || b.y > 1.3)) {
       return { time, x: b.x, depth: b.z * receiver };
     }
   }

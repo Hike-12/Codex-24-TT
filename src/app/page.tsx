@@ -239,7 +239,7 @@ export default function Game() {
         {g.myKmh > 0 && phase !== "over" && phase !== "paused" &&
           <output className="shot-meter" aria-label="Your last shot speed">
             <Gauge aria-hidden="true" /><b>{g.myKmh}</b> km/h
-            <span style={{ width: Math.min(100, g.myKmh / 1.6) + "%" }} />
+            <span style={{ width: Math.min(100, g.myKmh / 2.1) + "%" }} />
           </output>}
         {phase === "point" && <p className="point" role="status">
           {callLabel && <strong>{callLabel} · </strong>}
