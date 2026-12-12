@@ -2,7 +2,7 @@ import { clamp, halfLength, type Call, type Game, type Player, type Side, type S
 import { planReturn } from "./aiBot";
 import { fly, hitBall, intercept, step } from "./flight";
 
-const box = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
+const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
 const player = (g: Game, s: Side) => s === 1 ? g.playerPaddle : g.opponentPaddle;
 
@@ -25,7 +25,7 @@ function point(g: Game, winner: Side, call: Call = "") {
     if ((g.localScore + g.awayScore) % 2) g.server = opposite(g.server);
   }
   g.phase = Math.max(g.localScore, g.awayScore) >= 7 ? "over" : "point";
-  g.delay = 1.15;
+  g.delay = retry ? 0.55 : 0.8;
   g.pending = null;
   for (const p of [g.playerPaddle, g.opponentPaddle]) {
     p.target = 0;
@@ -49,7 +49,7 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   const demo = g.role === "demo";
   if (serving) {
     g.rally = 0;
-    b.x = side * box(g) * 0.7;
+    b.x = side * serviceSide(g) * 0.7;
     b.z = side * halfLength;
     b.y = 2.72;
   }
@@ -59,8 +59,8 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
     shot = { ...shot, roll: clamp(angle / 11.5, -1, 1), tilt: (shot.power - 0.45) * 0.55 };
     timing = 0.075;
   }
-  hitBall(b, side, shot, timing, serving, box(g));
-  const incoming = intercept(b, opposite(side), serving ? box(g) : 0);
+  hitBall(b, side, shot, timing, serving);
+  const incoming = intercept(b, opposite(side), serving);
   g.eta = incoming?.time ?? 5;
   g.call = "";
   g.landed = false;
@@ -104,7 +104,7 @@ function rally(g: Game) {
   // Preserve a little timing forgiveness around the contact frame.
   const dt = g.eta <= 0 ? step * 0.28 : step;
   g.eta -= step;
-  const event = fly(b, dt, side, g.rally === 1 ? box(g) : 0);
+  const event = fly(b, dt, side, g.rally === 1 && !g.landed);
   if (!event) return;
   if (g.landed) return point(g, g.lastHit);
   if (event === "Net") impact(g, "net", 1, b.x, 0);
@@ -125,7 +125,7 @@ export function advance(g: Game, delta: number) {
     footwork(g.playerPaddle, 1, step, false);
     footwork(g.opponentPaddle, -1, step, g.role === "solo" && g.botDelay > 0);
     if (g.phase === "ready") {
-      g.ball.x = g.server * box(g) * 0.7;
+      g.ball.x = g.server * serviceSide(g) * 0.7;
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;
       g.ball.z = g.server * halfLength;
       if (g.role === "demo" || (g.role === "solo" && g.server === -1 && (g.delay -= step) <= 0)) {
@@ -135,7 +135,7 @@ export function advance(g: Game, delta: number) {
     else if (g.phase === "point" && (g.delay -= step) <= 0) {
       g.phase = "ready";
       g.call = "";
-      g.delay = 1.2;
+      g.delay = 0.68;
     }
   }
 }

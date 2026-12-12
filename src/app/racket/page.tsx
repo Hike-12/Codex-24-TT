@@ -73,8 +73,8 @@ export default function Racket() {
       const distance = Math.hypot(x, y);
       swingRacket(distance < 10 ? tapShot : {
         hand: x < 0 ? -1 : 1,
-        power: clamp(distance / Math.max(50, performance.now() - start.time), 0.15, 1),
-        roll: clamp(x / 155, -1, 1), tilt: clamp(y / 170, -1, 1),
+        power: clamp(distance / Math.max(90, (performance.now() - start.time) * 1.3), 0.15, 1),
+        roll: clamp(x / 200, -1, 1), tilt: clamp(y / 220, -1, 1),
         across: x / distance * 0.42, lift: y / distance * 0.45,
       });
     }}>
@@ -82,7 +82,7 @@ export default function Racket() {
         <Smartphone className="reticle" />
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
-          <p role="status">{mode === "gyro" ? "Flick to hit. Accelerate for power, brush up for topspin or tilt back for a lob. Roll your wrist to aim." :
+          <p role="status">{mode === "gyro" ? "Swing your arm or flick your wrist. Roll to aim. Serve into either box." :
             touch ? "Motion unavailable. Swipe left or right to aim, up for topspin or down for a lob." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"

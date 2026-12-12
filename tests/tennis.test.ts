@@ -3,17 +3,17 @@ import { test } from "node:test";
 import { fly, hitBall, intercept, step } from "../src/lib/flight";
 import { gameStateRef, resetMatch, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, strike } from "../src/lib/physics";
-import { strokeFromPeak } from "../src/lib/swing";
+import { readMotion, strokeFromPeak, swingDetector, wristAngle } from "../src/lib/swing";
 
 const neutral: Stroke = { hand: 1, power: 0.55, tilt: 0, roll: 0 };
 function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075) {
   const b = { x: 0, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 };
-  hitBall(b, side, { ...neutral, ...input }, timing, false, 1);
+  hitBall(b, side, { ...neutral, ...input }, timing, false);
   const start = { ...b };
-  const predicted = intercept(b, side === 1 ? -1 : 1, 0);
+  const predicted = intercept(b, side === 1 ? -1 : 1, false);
   assert.deepEqual(b, start);
   for (let i = 0; i < 960; i++) {
-    const result = fly(b, step, side === 1 ? -1 : 1, 0);
+    const result = fly(b, step, side === 1 ? -1 : 1, false);
     if (result) return { ...b, result, predicted };
   }
   throw Error("Shot never landed");
@@ -79,4 +79,53 @@ test("a first fault leaves the score alone, a second loses the point", () => {
     for (let i = 0; i < 300; i++) advance(g, step);
   }
   assert.equal(g.server, -1);
+});
+
+test("serving into either box is legal from both baselines", () => {
+  for (const side of [-1, 1] as const) {
+    for (const roll of [-0.8, 0.8]) {
+      const g = gameStateRef.current;
+      resetMatch();
+      g.server = side;
+      strike(g, side, { ...neutral, roll });
+      assert.ok(g.eta < 2, "auto-footwork predicts a valid serve");
+      for (let i = 0; i < 480 && !g.landed; i++) advance(g, step);
+      assert.ok(g.landed);
+      assert.ok(g.ball.x * side * roll > 0);
+      assert.equal(g.call, "");
+      assert.equal(g.secondServe, false);
+    }
+  }
+});
+
+test("a straight arm swing or a wrist-only flick can independently trigger a shot", () => {
+  const shots: Stroke[] = [];
+  const detector = swingDetector(shot => shots.push(shot));
+  const arm = readMotion({ acceleration: { x: -17, y: 0, z: 0 } } as DeviceMotionEvent, 0, 0, 0, 0)!;
+  const flick = readMotion({ rotationRate: { alpha: 510, beta: 0, gamma: 0 } } as DeviceMotionEvent, 0, 0, 0, 0)!;
+  const idle = { ...arm, lateral: 0, force: 0 };
+  detector.sample(arm, 0);
+  assert.equal(shots[0]?.hand, -1);
+  detector.sample(flick, 30);
+  detector.sample(idle, 150);
+  detector.sample(flick, 210);
+  assert.equal(shots.length, 1);
+  detector.sample(flick, 400);
+  assert.equal(shots[1]?.hand, 1);
+  assert.equal(shots.length, 2);
+});
+
+test("ignore small motion and keep one extra sample for a softer stroke", () => {
+  assert.equal(wristAngle(3), 0);
+  assert.ok(wristAngle(20) < 0.3);
+  const shots: Stroke[] = [];
+  const detector = swingDetector(shot => shots.push(shot));
+  const sample = { alpha: 148, beta: 0, gamma: 0, lateral: 0, vertical: 0, force: 2, tilt: 0, roll: 0 };
+  for (let i = 0; i < 20; i++) detector.sample(sample, i * 16);
+  assert.equal(shots.length, 0);
+  assert.equal(detector.sample({ ...sample, alpha: 215 }, 350), true);
+  detector.sample({ ...sample, alpha: 300 }, 366);
+  detector.flush();
+  assert.equal(shots.length, 1);
+  assert.ok(shots[0]!.power > 0.3);
 });

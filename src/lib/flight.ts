@@ -8,13 +8,13 @@ const radians = Math.PI / 180;
 const air = 1.21 * Math.PI * radius ** 2 / (2 * 0.057);
 const drag = 0.507;
 
-export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, box: Side) {
+export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean) {
   const { power, hand, tilt, roll, across = 0, lift = 0 } = shot;
   const lane = b.x * side;
   const line = Math.abs(lane) < 0.4 ? hand : Math.sign(lane);
   const early = clamp((timing - 0.075) / 0.2, -1, 1);
   const direction = roll * 10.5 + across * 7;
-  const yaw = serving ? -box * 9.4 + direction * 0.67 :
+  const yaw = serving ? -lane * 3.4 + direction * 0.72 :
     direction - line * early * (early > 0 ? 11 : 5.5) + 0.55 * hand;
   const lob = Math.max(0, -tilt);
   // Meet a low ball with a more open face. Inside the baseline the player
@@ -22,7 +22,7 @@ export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, servi
   const approach = clamp(11.5 - side * b.z, -1.7, 6);
   const pace = serving ? 26 + 11 * power :
     (18.5 + 15.6 * power - 0.71 * approach) * (1 - 0.32 * lob);
-  const pitch = serving ? 0.6 - 3.8 * power - 2.25 * tilt + 2.2 * lift :
+  const pitch = serving ? 0.6 - 3.8 * power - 1.55 * tilt + 1.45 * lift :
     13.6 - 5 * power - 3.4 * tilt + 12 * lob * lob + 4.5 * lift + 3 * (1 - b.y);
   const flat = pace * Math.cos(pitch * radians);
   b.vx = side * flat * Math.sin(yaw * radians);
@@ -51,7 +51,7 @@ function bounce(b: Ball) {
 }
 
 // The prediction and the live ball use identical integration and line calls.
-export function fly(b: Ball, dt: number, receiver: Side, serveBox: number): Call | "bounce" {
+export function fly(b: Ball, dt: number, receiver: Side, serving: boolean): Call | "bounce" {
   const { vx, vy, vz } = b;
   const speed = Math.hypot(vx, vy, vz);
   const resistance = air * drag * speed;
@@ -86,17 +86,16 @@ export function fly(b: Ball, dt: number, receiver: Side, serveBox: number): Call
   b.y = radius;
   if (b.z * receiver < 0) return "Short";
   if (Math.abs(b.x) > halfWidth + radius) return "Wide";
-  if (Math.abs(b.z) > (serveBox ? 6.4 : halfLength) + radius) return "Long";
-  if (serveBox && b.x * receiver * serveBox < -radius) return "Wrong box";
+  if (Math.abs(b.z) > (serving ? 6.4 : halfLength) + radius) return "Long";
   bounce(b);
   return "bounce";
 }
 
-export function intercept(ball: Ball, receiver: Side, serveBox: number) {
+export function intercept(ball: Ball, receiver: Side, serving: boolean) {
   const b = { ...ball };
   let bounceTime = 0;
   for (let i = 1; i <= 4 / step; i++) {
-    const event = fly(b, step, receiver, serveBox);
+    const event = fly(b, step, receiver, serving);
     const time = i * step;
     if (event === "bounce" && !bounceTime) bounceTime = time;
     else if (event) return null;

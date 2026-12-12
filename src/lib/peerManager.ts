@@ -19,6 +19,7 @@ type Session = {
   peer?: Peer;
   control?: DataConnection;
   stopStream?: () => void;
+  sendContact?: () => void;
   ready: boolean;
 };
 
@@ -56,6 +57,7 @@ function readStroke(action: unknown): Stroke | null {
 
 // Send contact immediately on the reliable channel, independently of snapshots.
 function notifyHit(side: Side, speed: number) {
+  sessions.match.sendContact?.();
   if (side === 1) send("racket", speed);
   else if (gameStateRef.current.role === "host") send("match", speed);
 }
@@ -178,14 +180,23 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     lastPacket = performance.now();
     lastEffect = applySnapshot(packet, lastEffect);
   };
+  function snapshot() {
+    encode(outgoing, sequence++);
+    state.send(outgoing);
+  }
+  // A serve or return should be visible straight away. Skip the next
+  // scheduled snapshot if it would repeat this contact within half a tick.
+  let contactAt = -Infinity;
+  if (host) sessions.match.sendContact = () => {
+    if (state.readyState !== "open" || state.bufferedAmount >= 512) return;
+    contactAt = performance.now();
+    snapshot();
+  };
   function tick() {
     const now = performance.now();
     if (now - lastPacket > 12000) return disconnected();
     if (state.readyState === "open" && state.bufferedAmount < 512) {
-      if (host) {
-        encode(outgoing, sequence++);
-        state.send(outgoing);
-      }
+      if (host && now - contactAt > interval / 2) snapshot();
       if (now - pingAt >= 1000) {
         pingAt = now;
         nonce = (nonce + 1) & 255;
@@ -194,8 +205,8 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     }
     // Keep the original cadence across occasional long render frames. Drop
     // accumulated time after a stall instead of queueing old snapshots.
-    next += interval;
-    if (now - next > 100) next = now + interval;
+    next += host ? interval : 1000;
+    if (now - next > 100) next = now + (host ? interval : 1000);
     timer = window.setTimeout(tick, Math.max(0, next - performance.now()));
   }
   tick();
