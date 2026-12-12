@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "tsc tests/tennis.test.ts --strict --skipLibCheck --target es2020 --module commonjs --outDir .qa/tests && node --test .qa/tests/tests/tennis.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

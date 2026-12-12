@@ -21,7 +21,7 @@ const taper = (t: number) => t;
 const normal = new Color(0.86, 1, 0.05);
 const smash = new Color(1, 0.87, 0.02);
 
-export function BallAndEffects() {
+export function BallAndEffects({ firstPerson }: { firstPerson: boolean }) {
   const ball = useRef<Mesh>(null!);
   const shadow = useRef<Mesh>(null!);
   const trail = useRef<ComponentRef<typeof Trail>>(null!);
@@ -31,10 +31,14 @@ export function BallAndEffects() {
   useFrame(() => {
     const g = gameStateRef.current;
     const b = g.ball;
-    ball.current.position.set(b.x, b.y, b.z);
+    const scale = firstPerson ? Math.min(1, 0.36 + Math.abs(g.playerPaddle.z - b.z) * 0.06) : 1;
+    ball.current.scale.setScalar(scale);
+    const ready = firstPerson && g.server === 1 && g.phase === "ready";
+    if (ready) ball.current.position.set(g.playerPaddle.x - 0.23 * g.playerPaddle.hand, b.y, g.playerPaddle.z - 0.78);
+    else ball.current.position.set(b.x, Math.max(b.y, 0.125 * scale), b.z);
     ball.current.visible = g.phase !== "point" && g.phase !== "over";
     (ball.current.material as MeshStandardMaterial).emissiveIntensity = b.hot ? 0.58 : 0.42;
-    shadow.current.position.set(b.x, 0.002, b.z);
+    shadow.current.position.set(ball.current.position.x, 0.002, ball.current.position.z);
     shadow.current.visible = ball.current.visible;
     shadow.current.scale.setScalar(0.38 + b.y * 0.17);
     (shadow.current.material as MeshBasicMaterial).opacity = 0.78 - b.y * 0.13;
@@ -56,7 +60,7 @@ export function BallAndEffects() {
   });
   return (
     <>
-      <Trail ref={trail} width={2.1} length={1.1} color="#ddff26" attenuation={taper}>
+      <Trail ref={trail} width={firstPerson ? 0.88 : 2.1} length={1.1} color="#ddff26" attenuation={taper}>
         <mesh ref={ball}>
           <sphereGeometry args={[0.125, 20, 14]} />
           <meshStandardMaterial color="#dcfc0a" emissive="#d9ff00" roughness={0.23} />

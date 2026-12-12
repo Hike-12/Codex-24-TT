@@ -1,9 +1,10 @@
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { DoubleSide, PerspectiveCamera } from "three";
+import { clamp, gameStateRef, type View } from "@/lib/gameRef";
 import { boards, netting, sky, stadium, surface } from "./stadium";
 
-export default function TableArena({ demo }: { demo: boolean }) {
+export default function TableArena({ demo, view }: { demo: boolean; view: View }) {
   const { camera, size } = useThree();
   const resources = useMemo(() => ({ sky: sky(), court: surface(), net: netting(), stands: stadium(), banner: boards() }), []);
   useEffect(() => () => Object.values(resources).forEach(r => r.dispose()), [resources]);
@@ -18,13 +19,33 @@ export default function TableArena({ demo }: { demo: boolean }) {
       camera.position.set(4.8, 5.35, 20.3);
       camera.lookAt(0, 1.65, 2.8);
       camera.setViewOffset(width, height, -width * 0.20, 0, width, height);
+    } else if (!demo && view === "First person") {
+      camera.fov = aspect > 1 ? 70 : 93;
+      camera.rotation.set(-0.12, 0, 0);
+    } else if (!demo && view === "High court") {
+      const extra = Math.max(0, 1 / aspect - 0.94);
+      camera.fov = 44;
+      camera.position.set(0, 16 + extra * 5, 25.5 + extra * 7);
+      camera.lookAt(0, 0, 4.35);
     } else {
       const extra = Math.max(0, 1 / aspect - 0.94);
-      camera.position.set(0, 7.1 + extra * 7, 21.6 + extra * 10.5);
-      camera.lookAt(0, 0.7, 4.7);
+      camera.position.set(0, 7.55 + extra * 7, 23.1 + extra * 10.5);
+      camera.lookAt(0, 0.7, 5.2);
     }
     camera.updateProjectionMatrix();
-  }, [camera, demo, size]);
+  }, [camera, demo, size, view]);
+
+  useFrame((_, dt) => {
+    if (demo || view !== "First person") return;
+    const { playerPaddle: p, ball, phase } = gameStateRef.current;
+    // Stay at eye level without inheriting the avatar's running bob. Turn
+    // toward play gently so a ball passing the shoulder cannot whip the view.
+    camera.position.set(p.x, 1.72, p.z + 0.26);
+    const x = phase === "rally" ? ball.x : 0;
+    const yaw = clamp(Math.atan2(p.x - x, Math.max(3.4, p.z - ball.z)), -0.42, 0.42);
+    camera.rotation.order = "YXZ";
+    camera.rotation.y += (yaw - camera.rotation.y) * (1 - Math.exp(-8 * dt));
+  });
   return <>
     <primitive attach="background" object={resources.sky} />
     <fog attach="fog" args={["#F4F8FB", 37, 79]} />

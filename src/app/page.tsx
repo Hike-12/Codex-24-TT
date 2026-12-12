@@ -4,11 +4,11 @@ import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
+  ArrowLeft, Camera, ChevronDown, Copy, Crosshair, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
 import { Lobby, type LobbyState } from "@/components/Lobby";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
-import { clamp, gameStateRef, resetMatch, type Difficulty, type Phase } from "@/lib/gameRef";
+import { clamp, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
 import { setSound, unlockAudio } from "@/lib/audio";
 import { command, leaveRoom, markReady, openRoom, playStroke } from "@/lib/peerManager";
 
@@ -16,6 +16,14 @@ const Arena = dynamic(() => import("@/components/arena/Arena"), { ssr: false });
 type Screen = "menu" | "calibrate" | "match" | "recenter" | "pair";
 
 export default function Game() {
+  const [view, setView] = useState<View>("Baseline");
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("spin-view");
+      const saved = views.find(value => value === stored);
+      if (saved) setView(saved);
+    } catch { /* Private browsing can disable storage. */ }
+  }, []);
   const [screen, setScreen] = useState<Screen>("menu");
   const [lobby, setLobby] = useState<LobbyState>("ai");
   const [phase, setPhase] = useState<Phase>("ready");
@@ -155,7 +163,7 @@ export default function Game() {
   useEffect(() => {
     if (screen !== "match") return;
     function key(event: KeyboardEvent) {
-      if (event.repeat) return;
+      if (event.repeat || event.target instanceof HTMLSelectElement) return;
       if (event.code === "Escape" || event.code === "KeyP") {
         command(g.phase === "paused" ? "resume" : "pause");
       }
@@ -169,6 +177,17 @@ export default function Game() {
     return () => window.removeEventListener("keydown", key);
   }, [screen, g, online, racket, remoteReady]);
 
+  const camera = <label className="view-select" title={view}>
+    <Camera aria-hidden="true" /><span>{view}</span><ChevronDown aria-hidden="true" />
+    <select aria-label="Camera angle" value={view} onChange={event => {
+      const next = event.target.value as View;
+      setView(next);
+      try { localStorage.setItem("spin-view", next); } catch { /* Keep the view for this match. */ }
+      event.target.blur();
+    }}>
+      {views.map(name => <option key={name}>{name}</option>)}
+    </select>
+  </label>;
   const opponent = online ? "Opponent" : difficulty + " bot";
   const exit = () => back(online || lobby !== "ai" ? "online" : "ai");
   const ready = !online || remoteReady;
@@ -183,10 +202,11 @@ export default function Game() {
           const roll = clamp(event.clientX / window.innerWidth * 2 - 1, -1, 1);
           playStroke({ hand: roll < 0 ? -1 : 1, power: 0.68, roll, tilt: 1 - 2 * event.clientY / window.innerHeight });
         }}>
-        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} />
+        <Arena view={view} onPhase={syncPhase} demo={menu || screen === "pair"} />
       </div>
       {menu ? <>
         <div className="tools">
+          {camera}
           <button className="icon" aria-label={sound ? "Mute" : "Unmute"} onClick={() => {
             setSound(!sound);
             setAudio(!sound);
@@ -215,19 +235,26 @@ export default function Game() {
               : <>VS AI / {difficulty}</>}</div>
         </div>
         {phase !== "over" && phase !== "paused" &&
-          <button className="icon pause" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>}
+          <div className="match-tools">
+            <button className="icon" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>
+            {camera}
+          </div>}
         {phase === "rally" && swingNow && <div className="serve-area"><p className="cue">Swing</p></div>}
-        {phase === "point" && <p className="point">{g.winner === 1 ? "Your point" : "Opponent scores"}</p>}
+        {phase === "point" && <p className="point" role="status">
+          {g.call && <strong>{g.call} ? </strong>}
+          {g.secondServe ? "Second serve" : g.winner === 1 ? "Your point" : "Opponent scores"}
+        </p>}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
         {phase === "ready" && <div className="serve-area">
           {!ready ? <p>Waiting for opponent</p> : g.server === 1 ?
-            <button className="primary" onClick={() => { unlockAudio(); command("serve"); }}><Play fill="currentColor" />Serve</button> :
-            <p>Opponent to serve</p>}
+            <button className="primary" onClick={() => { unlockAudio(); command("serve"); }}><Play fill="currentColor" />{g.secondServe ? "Second serve" : "Serve"}</button> :
+            <p>{g.secondServe ? "Opponent second serve" : "Opponent to serve"}</p>}
         </div>}
         {(phase === "over" || phase === "paused") && <div className="overlay">
           <section className="card prompt">
             <h2>{phase === "paused" ? "Match paused" : g.winner === 1 ? "You win" : "Opponent wins"}</h2>
+            {phase === "over" && g.call && <p>{g.rally === 1 ? "Double fault" : g.call}</p>}
             {phase === "paused" && pairError && <p role="status">{pairError} Resume with mouse or touch, or pair again.</p>}
             {phase === "paused" && !racket && <button className="secondary" onClick={pair}><Smartphone />Use phone as racket</button>}
             <button className="primary" onClick={() => { setPairError(""); command(phase === "over" ? "restart" : "resume"); }}>

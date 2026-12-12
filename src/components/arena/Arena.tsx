@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useRef } from "react";
 import { NoToneMapping } from "three";
-import { gameStateRef } from "@/lib/gameRef";
+import { gameStateRef, type View } from "@/lib/gameRef";
 import { advance } from "@/lib/physics";
 import { playImpact } from "@/lib/audio";
 import { interpolateGuest } from "@/lib/peerManager";
@@ -9,7 +9,7 @@ import { BallAndEffects } from "./BallAndEffects";
 import { PlayerAvatar } from "./OpponentAvatar";
 import TableArena from "./TableArena";
 
-type Props = { onPhase: (swing: boolean) => void; demo: boolean };
+type Props = { onPhase: (swing: boolean) => void; demo: boolean; view: View };
 
 function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   const render = useThree(state => state.advance);
@@ -58,15 +58,15 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   return null;
 }
 
-export default memo(function Arena({ onPhase, demo }: Props) {
+export default memo(function Arena({ onPhase, demo, view }: Props) {
   return (
     <Canvas shadows="basic" frameloop="never" dpr={[1, 2]} gl={{ antialias: false, powerPreference: "high-performance", toneMapping: NoToneMapping }}
       camera={{ near: 0.05, far: 110 }} fallback={<p>This arena needs WebGL 2. Enable hardware acceleration to play.</p>}>
       <Simulation onPhase={onPhase} />
-      <TableArena demo={demo} />
-      <PlayerAvatar side={1} />
+      <TableArena demo={demo} view={view} />
+      <PlayerAvatar side={1} firstPerson={!demo && view === "First person"} />
       <PlayerAvatar side={-1} />
-      <BallAndEffects />
+      <BallAndEffects firstPerson={!demo && view === "First person"} />
     </Canvas>
   );
 });

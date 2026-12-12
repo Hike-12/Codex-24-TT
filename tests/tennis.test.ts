@@ -1,0 +1,82 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { fly, hitBall, intercept, step } from "../src/lib/flight";
+import { gameStateRef, resetMatch, type Side, type Stroke } from "../src/lib/gameRef";
+import { advance, strike } from "../src/lib/physics";
+import { strokeFromPeak } from "../src/lib/swing";
+
+const neutral: Stroke = { hand: 1, power: 0.55, tilt: 0, roll: 0 };
+function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075) {
+  const b = { x: 0, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0 };
+  hitBall(b, side, { ...neutral, ...input }, timing, false, 1);
+  const start = { ...b };
+  const predicted = intercept(b, side === 1 ? -1 : 1, 0);
+  assert.deepEqual(b, start);
+  for (let i = 0; i < 960; i++) {
+    const result = fly(b, step, side === 1 ? -1 : 1, 0);
+    if (result) return { ...b, result, predicted };
+  }
+  throw Error("Shot never landed");
+}
+
+test("the same wrist speed produces more pace with a stronger push", () => {
+  const sample = { alpha: -310, beta: 0, gamma: 0, lateral: 0, vertical: 0, force: 0, tilt: 0, roll: 0 };
+  const flick = strokeFromPeak(sample, sample);
+  const drive = strokeFromPeak(sample, { ...sample, force: 15 });
+  assert.equal(drive.hand, -1);
+  assert.ok(drive.power > flick.power);
+  assert.ok(shot(drive).z < shot(flick).z);
+});
+
+test("swing path, timing and face angle steer shots on both sides", () => {
+  for (const side of [-1, 1] as const) {
+    assert.ok(shot({ across: 0.6 }, side).x * side > 1);
+    assert.ok(shot({ across: -0.6 }, side).x * side < -1);
+    assert.ok(shot({}, side, 0.23).x * side < shot({}, side, -0.08).x * side);
+    assert.ok(shot({ tilt: 0.5 }, side).z * side > shot({}, side).z * side);
+    assert.ok(shot({ lift: 0.55 }, side).spin > shot({ lift: -0.55 }, side).spin);
+  }
+});
+
+test("footwork cannot rescue a ball going long, wide or into the net", () => {
+  for (const [name, ball] of [
+    ["Long", shot({ power: 1, lift: 0.9 })],
+    ["Wide", shot({ across: 0.8, roll: 0.9 })],
+    ["Net", shot({ tilt: 1, power: 0.3 })],
+  ] as const) {
+    assert.equal(ball.result, name);
+    assert.equal(ball.predicted, null);
+  }
+});
+
+test("an in-bounds stroke reaches its predicted contact after bouncing", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  strike(g, 1, neutral);
+  const target = g.opponentPaddle;
+  for (let i = 0; i < 720 && g.eta > 0; i++) advance(g, step);
+  assert.equal(g.landed, true);
+  assert.ok(Math.abs(g.ball.x - target.x + target.hand * 0.79) < 0.1);
+  assert.ok(Math.abs(g.ball.z - target.z - 0.43) < 0.12);
+  strike(g, -1, neutral);
+  advance(g, step);
+  assert.equal(g.rally, 2);
+  assert.equal(g.lastHit, -1);
+});
+
+test("a first fault leaves the score alone, a second loses the point", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  for (let fault = 0; fault < 2; fault++) {
+    assert.equal(g.server, 1);
+    strike(g, 1, { ...neutral, roll: -1, across: -1 });
+    for (let i = 0; i < 720 && g.phase === "rally"; i++) advance(g, step);
+    assert.equal(g.call, "Wide");
+    assert.equal(g.awayScore, fault);
+    assert.equal(g.secondServe, fault === 0);
+    for (let i = 0; i < 300; i++) advance(g, step);
+  }
+  assert.equal(g.server, -1);
+});
