@@ -1,7 +1,7 @@
 export type Side = 1 | -1;
 export type Difficulty = "rookie" | "club" | "pro";
 export type Phase = "ready" | "rally" | "point" | "over" | "paused";
-export type Role = "solo" | "host" | "guest";
+export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
 
 export const halfWidth = 0.7625;

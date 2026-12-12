@@ -76,7 +76,8 @@ function returnShot(g: Game, side: Side, paddle: Paddle) {
   const b = g.ball;
   const smash = paddle.smash > 0;
   const offset = (b.x - paddle.x) / 0.22;
-  const aim = side < 0 && g.role === "solo" ? g.botAim
+  const aim = g.role === "demo" ? Math.sin(g.rally * 2.25 + 0.75) * 0.41
+    : side < 0 && g.role === "solo" ? g.botAim
     : clamp(offset * 0.49 + paddle.vx * 0.1 - paddle.x * 0.32, -0.59, 0.59);
   const speed = smash ? 5.5 : 3.15 + Math.min(g.rally * 0.075, 0.67);
   const flight = (paddleZ + (smash ? 1.02 : 0.84)) / speed;
@@ -165,6 +166,18 @@ export function advance(g: Game, delta: number) {
     g.accumulator -= step;
     g.time += step;
     for (const ring of g.rings) ring.age += step;
+    if (g.role === "demo") {
+      if (g.phase !== "rally") {
+        g.phase = "ready";
+        g.localScore = g.awayScore = 0;
+        serve(g);
+      }
+      const b = g.ball;
+      const incoming = b.vz > 0 ? g.playerPaddle : g.opponentPaddle;
+      const timeToHit = (Math.sign(b.vz) * paddleZ - b.z) / b.vz;
+      incoming.target = clamp(b.x + b.vx * timeToHit, -0.72, 0.72);
+      if (g.rally > 0 && g.rally % 7 === 0 && timeToHit < 0.14) incoming.smash = 0.2;
+    }
     movePaddle(g.playerPaddle, 1, step, 6);
     const bot = g.role === "solo";
     const speed = bot && g.phase === "rally" ? moveBot(g, step) : 6;

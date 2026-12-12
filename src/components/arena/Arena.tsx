@@ -5,7 +5,7 @@ import { NoToneMapping } from "three";
 import { gameStateRef } from "@/lib/gameRef";
 import { advance } from "@/lib/physics";
 import { playImpact } from "@/lib/audio";
-import { sendFrame } from "@/lib/multiplayer";
+import { interpolateGuest } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
 import { OpponentAvatar, PlayerPaddle } from "./OpponentAvatar";
 import TableArena from "./TableArena";
@@ -34,7 +34,7 @@ function Simulation({ onPhase }: Props) {
     const g = gameStateRef.current;
     // Adjust resolution between rallies so a resize never interrupts a shot.
     const timing = samples.current;
-    if (g.phase === "ready" && viewport.dpr > 1 && dt < 0.5) {
+    if ((g.phase === "ready" || g.role === "demo") && viewport.dpr > 1 && dt < 0.5) {
       timing.seconds += dt;
       timing.frames++;
       if (timing.seconds >= 1.2) {
@@ -43,12 +43,12 @@ function Simulation({ onPhase }: Props) {
       }
     }
     advance(g, dt);
-    sendFrame();
+    if (g.role === "guest") interpolateGuest(performance.now());
     if (effect.current !== g.effect.id) {
       effect.current = g.effect.id;
-      playImpact(g.effect.sound, g.effect.speed);
+      if (g.role !== "demo") playImpact(g.effect.sound, g.effect.speed);
     }
-    if (previous.current !== g.phase) {
+    if (g.role !== "demo" && previous.current !== g.phase) {
       previous.current = g.phase;
       onPhase();
     }
