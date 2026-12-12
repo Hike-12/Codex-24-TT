@@ -6,18 +6,22 @@ export type MotionSample = {
   tilt: number; roll: number;
 };
 
-export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number, tilt: number, roll: number): MotionSample | null {
+export const sensitivityRange = { min: 50, max: 150, step: 5 };
+
+export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number, tilt: number, roll: number, gain = 1): MotionSample | null {
   const rate = event.rotationRate;
   const a = event.acceleration;
   if (![rate?.alpha, rate?.beta, rate?.gamma, a?.x, a?.y, a?.z].some(Number.isFinite)) return null;
-  const finite = (n?: number | null) => n != null && Number.isFinite(n) ? n : 0;
-  const x = finite(a?.x), y = finite(a?.y), z = finite(a?.z);
+  const scale = (n?: number | null) => n != null && Number.isFinite(n) ? n * gain : 0;
+  const x = scale(a?.x), y = scale(a?.y), z = scale(a?.z);
   // Linear acceleration contributes power and lift, never left/right aim.
   const c = Math.cos(bank), s = Math.sin(bank);
   return {
-    alpha: finite(rate?.alpha), beta: finite(rate?.beta), gamma: finite(rate?.gamma),
+    alpha: scale(rate?.alpha), beta: scale(rate?.beta), gamma: scale(rate?.gamma),
     vertical: Math.sin(pitch) * y + Math.cos(pitch) * (c * z - s * x),
-    force: Math.hypot(x, y, z), roll, tilt,
+    force: Math.hypot(x, y, z),
+    // Scale intentional aim after the neutral grip deadzone.
+    roll: clamp(roll * gain, -1, 1), tilt: clamp(tilt * gain, -1, 1),
   };
 }
 

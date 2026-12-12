@@ -126,6 +126,40 @@ test("serving into either box is legal from both baselines", () => {
   }
 });
 
+test("sensitivity changes how much wrist or arm motion triggers a swing", () => {
+  for (const event of [
+    { rotationRate: { alpha: 100, beta: 0, gamma: 0 } } as DeviceMotionEvent,
+    { acceleration: { x: 6, y: 0, z: 0 } } as DeviceMotionEvent,
+  ]) {
+    const triggers = (gain: number) => {
+      const sample = readMotion(event, 0, 0, 0, 0, gain)!;
+      return swingDetector(() => {}).sample(sample, 0);
+    };
+    assert.equal(triggers(0.5), false);
+    assert.equal(triggers(1), false);
+    assert.equal(triggers(1.5), true);
+  }
+});
+
+test("sensitivity scales power, aim and lift without moving the neutral grip", () => {
+  const input = {
+    rotationRate: { alpha: 0, beta: 100, gamma: 240 },
+    acceleration: { x: 0, y: 6, z: 0 },
+  } as DeviceMotionEvent;
+  const sample = (gain?: number) => readMotion(input, Math.PI / 2, 0, -0.3, 0.4, gain)!;
+  assert.deepEqual(sample(1), sample());
+  const swings = [0.5, 1, 1.5].map(gain => strokeFromPeak(sample(gain), sample(gain)));
+  for (const axis of ["power", "roll", "across", "lift"] as const) {
+    assert.ok(swings[0]![axis]! < swings[1]![axis]! && swings[1]![axis]! < swings[2]![axis]!, axis);
+  }
+  const neutral = readMotion(input, 0, 0, wristAngle(9), wristAngle(-9), 1.5)!;
+  assert.equal(neutral.tilt, 0);
+  assert.equal(neutral.roll, 0);
+  const limit = readMotion(input, 0, 0, -1, 1, 1.5)!;
+  assert.equal(limit.tilt, -1);
+  assert.equal(limit.roll, 1);
+});
+
 test("a straight arm swing or a wrist-only flick can independently trigger a shot", () => {
   const shots: Stroke[] = [];
   const detector = swingDetector(shot => shots.push(shot));

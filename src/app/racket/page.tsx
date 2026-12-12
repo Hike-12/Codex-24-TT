@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Crosshair, Smartphone } from "lucide-react";
+import { SensitivityControl } from "@/components/SensitivityControl";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { clamp } from "@/lib/gameRef";
 import { leaveRoom, markReady, openRoom, swingRacket, tapShot } from "@/lib/peerManager";
@@ -9,7 +10,7 @@ import { leaveRoom, markReady, openRoom, swingRacket, tapShot } from "@/lib/peer
 export default function Racket() {
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "joining" | "connected" | "failed" | "closed">("idle");
-  const { mode, calibrate, disable } = useGyroPaddle(swingRacket);
+  const { mode, calibrate, disable, sensitivity, changeSensitivity } = useGyroPaddle(swingRacket);
   const drag = useRef<{ x: number; y: number; time: number } | null>(null);
   const touch = mode === "unavailable";
   const ready = status === "connected" && (mode === "gyro" || touch);
@@ -62,7 +63,7 @@ export default function Racket() {
   return (
     <main className="overlay controller" onPointerDown={event => {
       if (!ready || !event.isPrimary || event.button !== 0) return;
-      if ((event.target as Element).closest("button:not(.swing)")) return;
+      if ((event.target as Element).closest("button:not(.swing), .sensitivity")) return;
       drag.current = { x: event.clientX, y: event.clientY, time: performance.now() };
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
@@ -71,12 +72,12 @@ export default function Racket() {
       drag.current = null;
       const x = event.clientX - start.x, y = start.y - event.clientY;
       const distance = Math.hypot(x, y);
-        const upward = clamp(y / 180, -1, 1);
-        swingRacket(distance < 10 ? tapShot : {
+      const gain = sensitivity / 100;
+      swingRacket(distance < 10 ? tapShot : {
         hand: x < 0 ? -1 : 1,
-        power: clamp(distance / Math.max(90, (performance.now() - start.time) * 1.3), 0.15, 1),
-          roll: clamp(x / 200, -1, 1), tilt: 0,
-          across: x / distance * 0.42, lift: upward,
+        power: clamp(distance * gain / Math.max(90, (performance.now() - start.time) * 1.3), 0.15, 1),
+        roll: clamp(x * gain / 200, -1, 1), tilt: 0,
+        across: x / distance * 0.42 * gain, lift: clamp(y * gain / 180, -1, 1),
       });
     }}>
       <section className="card prompt">
@@ -90,6 +91,7 @@ export default function Racket() {
             onClick={event => { if (!event.detail) swingRacket(tapShot); }}>
             <span>{touch ? "Swipe to swing" : "Racket ready"}</span>
             Tap to serve or smash</button>}
+          <SensitivityControl value={sensitivity} onChange={changeSensitivity} />
           <button className="primary" disabled={mode === "calibrating"} onClick={calibrate}>
             <Crosshair />{mode === "gyro" ? "Recenter" : mode === "calibrating" ? "Hold still" : "Calibrate"}
           </button>
@@ -111,6 +113,7 @@ export default function Racket() {
               {status === "joining" ? "Pairing" : "Pair with laptop"}
             </button>
           </form>
+          <SensitivityControl value={sensitivity} onChange={changeSensitivity} />
           {status === "joining" && <button className="text-button" onClick={() => {
             disable();
             leaveRoom("racket");

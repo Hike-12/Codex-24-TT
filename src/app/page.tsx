@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { CameraSelect } from "@/components/CameraSelect";
 import { Lobby, type LobbyState } from "@/components/Lobby";
+import { SensitivityControl } from "@/components/SensitivityControl";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { clamp, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
 import { setSound, unlockAudio } from "@/lib/audio";
@@ -195,8 +196,10 @@ export default function Game() {
         onPointerDown={event => {
           if (screen !== "match" || racket || !event.isPrimary || event.button !== 0 || !ready) return;
           unlockAudio();
-          const roll = clamp(event.clientX / window.innerWidth * 2 - 1, -1, 1);
-          playStroke({ hand: roll < 0 ? -1 : 1, power: 0.68, roll, tilt: 1 - 2 * event.clientY / window.innerHeight });
+          const gain = gyro.sensitivity / 100;
+          const roll = clamp((event.clientX / window.innerWidth * 2 - 1) * gain, -1, 1);
+          const tilt = clamp((1 - 2 * event.clientY / window.innerHeight) * gain, -1, 1);
+          playStroke({ hand: roll < 0 ? -1 : 1, power: 0.68, roll, tilt });
         }}>
         <Arena view={view} onPhase={syncPhase} demo={menu || screen === "pair"} />
       </div>
@@ -301,6 +304,7 @@ export default function Game() {
           <h2>{screen === "calibrate" ? "Set your neutral position" : "Recenter your racket"}</h2>
           <p role="status">{gyro.mode === "unavailable" ? "Motion unavailable. Allow sensor access or use the pointer controls." :
             "Your player runs to the ball. Swing, click or press Space as it approaches. Play to 7 and win by 2."}</p>
+          <SensitivityControl value={gyro.sensitivity} onChange={gyro.changeSensitivity} />
           <button className="secondary" disabled={gyro.mode === "calibrating"} onClick={() => {
             unlockAudio();
             calibrating.current = true;

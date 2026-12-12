@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "@/lib/gameRef";
-import { calibrateGrip, peakWindowMs, readMotion, swingDetector, wristHistory } from "@/lib/swing";
+import { calibrateGrip, peakWindowMs, readMotion, sensitivityRange, swingDetector, wristHistory } from "@/lib/swing";
 import { playStroke } from "@/lib/peerManager";
 
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
@@ -8,9 +8,29 @@ type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 
 export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
   const [mode, setMode] = useState<Mode>("pointer");
+  const [sensitivity, setSensitivity] = useState(100);
+  // The calibrated listener stays mounted while the player adjusts the slider.
+  const gain = useRef(1);
   const active = useRef(false);
   const cleanup = useRef(() => {});
   const request = useRef(0);
+
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem("spin-sensitivity"));
+      const { min, max, step } = sensitivityRange;
+      if (saved >= min && saved <= max && saved % step === 0) {
+        gain.current = saved / 100;
+        setSensitivity(saved);
+      }
+    } catch { /* Private browsing can disable storage. */ }
+  }, []);
+
+  function changeSensitivity(value: number) {
+    gain.current = value / 100;
+    setSensitivity(value);
+    try { localStorage.setItem("spin-sensitivity", String(value)); } catch { /* Keep the session setting. */ }
+  }
 
   const disable = useCallback(() => {
     request.current++;
@@ -57,7 +77,7 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       function sample(e: DeviceMotionEvent) {
         const now = performance.now();
         const { tilt, roll } = wrist.before(now);
-        const motion = readMotion(e, pitch, bank, tilt, roll);
+        const motion = readMotion(e, pitch, bank, tilt, roll, gain.current);
         if (!motion) return;
         if (!active.current) {
           active.current = true;
@@ -86,5 +106,5 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       if (id === request.current) setMode("unavailable");
     }
   }
-  return { mode, active, calibrate, disable };
+  return { mode, active, calibrate, disable, sensitivity, changeSensitivity };
 }

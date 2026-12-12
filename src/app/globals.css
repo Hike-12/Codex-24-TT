@@ -122,9 +122,27 @@ nav button[aria-pressed="true"]::after {
 .controller.overlay {
   background: linear-gradient(160deg, #f4f8fb 25%, #e0ebfb);
 }
-.controller:has(.swing) { touch-action: none }
+.sensitivity {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center;
+  text-align: left; padding: 0 14px 12px; background: #f8fafc;
+  border: var(--border); border-radius: 6px; font-size: 14px;
+}
+.sensitivity label { margin: 0; color: var(--ink); letter-spacing: normal; text-transform: none }
+.sensitivity b { color: var(--accent); font: 700 16px var(--mono) }
+.sensitivity button { padding: 0 0 0 14px; color: var(--muted) }
+.sensitivity input {
+  grid-column: 1 / -1; height: 36px; padding: 0; margin: -4px 0 0;
+  cursor: pointer; accent-color: var(--accent); touch-action: none;
+}
+.sensitivity input:focus-visible { outline-offset: -2px }
+.sensitivity span { color: var(--muted) }
+.sensitivity span:last-child { grid-column: 2 / -1; text-align: right }
+@media (min-height: 540px) {
+  .controller:has(.swing) { touch-action: none }
+}
 .secondary.touch-pad {
-  min-height: min(32dvh, 240px);
+  min-height: clamp(88px, 100dvh - 548px, 240px);
+  touch-action: none;
   flex-direction: column;
   border: 1px dashed #80a6ff;
   background: #eff5ff;
@@ -202,7 +220,7 @@ dialog .primary { margin-top: 28px; width: 100% }
 .guide-phone ol { display: grid; gap: 8px; margin: 12px 0 0; padding-left: 22px; font-size: 14px; color: var(--ink) }
 .guide-phone li::marker { color: var(--accent); font-weight: 750 }
 .guide-phone .primary { margin-top: 14px }
-.overlay { display: grid; place-items: center; overflow-y: auto; padding: 16px 0 }
+.overlay { display: grid; place-items: safe center center; overflow-y: auto; padding: 16px 0 }
 .prompt {
   width: min(376px, 92vw);
   padding: 28px 28px 16px;
@@ -212,6 +230,11 @@ dialog .primary { margin-top: 28px; width: 100% }
 }
 .reticle { width: 64px; height: 64px; margin: 0 auto 8px; stroke-width: 1.15 }
 .prompt p { margin-bottom: 10px }
+@media (max-height: 700px) {
+  .prompt:has(.sensitivity) { gap: 8px; padding-block: 16px 8px }
+  .prompt:has(.sensitivity) .reticle { display: none }
+  .prompt:has(.sensitivity) p { margin: 0 }
+}
 .hud, .serve-area {
   position: absolute;
   left: 50%;
@@ -282,19 +305,32 @@ dialog .primary { margin-top: 28px; width: 100% }
   .levels svg { display: none }
   nav button { letter-spacing: 0; gap: 5px; font-size: 12px }
 }
+@media (max-height: 680px) {
+  .lobby { max-height: calc(100dvh - 24px); overflow-y: auto }
+  .level-preview dl { padding: 6px 0 }
+}
 @media (max-height: 610px) {
   .shot-meter { bottom: 10px; padding: 8px }
   .shot-meter svg { display: none }
-  .lobby { max-height: calc(100dvh - 16px); overflow-y: auto }
-  .brand { padding: 10px }
+  .brand { padding: 6px }
+  .settings { padding: 12px; gap: 10px }
+  .levels button, .start-options button, nav button { min-height: 44px }
+  .level-preview, .level-preview dl { margin-top: 6px }
   h1 { font-size: 44px }
   .hud { top: 6px }
   .score { font-size: 32px }
   .serve-area { bottom: 10px }
   .serve-area button { min-height: 44px }
 }
-@media (max-height: 680px) {
-  .lobby { max-height: calc(100dvh - 24px); overflow-y: auto }
-  .level-preview dl { padding: 6px 0 }
+@media (max-height: 490px) and (orientation: landscape) {
+  .lobby { max-height: calc(100dvh - 16px) }
+  .brand { padding: 4px }
+  h1, h1 svg { font-size: 30px; height: 30px }
+  h1 svg { width: 32px }
+  .settings { padding: 8px 12px; gap: 8px }
+  .settings legend { height: 0; margin: 0; overflow: hidden }
+  .level-preview dl { padding: 3px 0 }
+  .start-options { gap: 6px }
+  .help { min-height: 40px; margin-block: 0 }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }

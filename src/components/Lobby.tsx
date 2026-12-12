@@ -147,7 +147,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
             Pair my phone<ArrowRight aria-hidden="true" />
           </button>}
         </section>
-        <p><strong>Shape your shot.</strong> Swing or roll your wrist to aim, swing up for a lob, and swing faster for more pace. Tap Recenter on your phone if your grip shifts.</p>
+        <p><strong>Shape your shot.</strong> Roll your wrist to aim, swing up for a lob, and swing faster for more pace. Raise Sensitivity for smaller flicks. Tap Recenter if your grip shifts.</p>
         <p><strong>Swing time.</strong> Swing when the cue appears. Higher levels give you less time to return the ball, and smashes shorten that window further.</p>
         <p><strong>Mouse and touch.</strong> Click or tap either side of the court to aim, or press Space for a power shot. On a paired phone, swipe to aim or tap to smash.</p>
         <p><strong>Scoring.</strong> Either service box counts. Two faults lose the point. Reach 7 and lead by 2 to win.</p>
