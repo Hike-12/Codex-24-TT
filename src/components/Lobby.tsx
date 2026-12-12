@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import {
-  ArrowRight, Bot, Check, CircleHelp, Copy, Gamepad2, Link2, LoaderCircle, MousePointer2,
+  ArrowRight, Bot, Check, CircleHelp, Copy, Link2, LoaderCircle,
   Plus, Signal, SignalHigh, SignalLow, SignalMedium, Smartphone, MonitorPlay, Users, X,
 } from "lucide-react";
 import type { Difficulty } from "@/lib/gameRef";
@@ -32,6 +32,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
   const help = useRef<HTMLDialogElement>(null);
   const link = roomCode ? location.origin + "/?room=" + roomCode : "";
   const busy = state === "creating" || state === "joining";
+  const canPair = !racket && !busy && state !== "waiting";
   return (
     <div className="lobby">
       <div className="brand">
@@ -105,15 +106,32 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
           </div>
         )}
       </section>
-      <button className="help text-button" onClick={() => help.current?.showModal()}><CircleHelp />How to play</button>
-      <dialog ref={help} className="card" aria-labelledby="help-heading">
-        <button className="icon close" aria-label="Close" onClick={() => help.current?.close()}><X /></button>
+      <button className="help" aria-haspopup="dialog" onClick={() => help.current?.showModal()}>
+        <CircleHelp aria-hidden="true" />How to play<ArrowRight aria-hidden="true" />
+      </button>
+      <dialog ref={help} className="card play-guide" aria-labelledby="help-heading">
+        <button className="icon close" aria-label="Close guide" onClick={() => help.current?.close()}><X aria-hidden="true" /></button>
         <h2 id="help-heading">How to play</h2>
-        <p><Smartphone />Swing or roll your wrist to aim. Swing up to lift the ball. Tilt forward a little to keep a hard drive in.</p>
-        <p><MousePointer2 />Click or tap either side of the court to aim. Press Space for a power shot. On the phone, swipe to aim or tap to smash.</p>
-        <p><Gamepad2 />Your player runs automatically. Swing as the ball arrives. Early shots go crosscourt and late shots go down the line.</p>
-        <p>Serve into either service box. Two faults lose the point. Lines count as in. Reach 7 points and lead by 2 to win.</p>
-        <button className="primary" onClick={() => help.current?.close()}>Got it</button>
+        <section className="guide-phone" aria-labelledby="guide-phone-heading">
+          <div className="guide-heading">
+            <Smartphone aria-hidden="true" />
+            <div>
+              <span className="guide-recommended">Recommended</span>
+              <h3 id="guide-phone-heading">Use your phone as the racket</h3>
+            </div>
+          </div>
+          <ol>
+            <li>Keep the court open on your laptop or desktop. Scan its pairing QR code with your phone.</li>
+            <li>Hold your phone in your ready position, tap <strong>Pair with laptop</strong>, and allow motion access if prompted.</li>
+            <li>Tap the phone to serve. Your player runs automatically. Swing as the ball reaches you.</li>
+          </ol>
+          {canPair && <button className="primary" onClick={() => { help.current?.close(); pair(); }}>
+            Pair my phone<ArrowRight aria-hidden="true" />
+          </button>}
+        </section>
+        <p><strong>Shape your shot.</strong> Swing or roll your wrist to aim, swing up for a lob, and swing faster for more pace. Tap Recenter on your phone if your grip shifts.</p>
+        <p><strong>Mouse and touch.</strong> Click or tap either side of the court to aim, or press Space for a power shot. On a paired phone, swipe to aim or tap to smash.</p>
+        <p><strong>Scoring.</strong> Either service box counts. Two faults lose the point. Reach 7 and lead by 2 to win.</p>
       </dialog>
     </div>
   );
