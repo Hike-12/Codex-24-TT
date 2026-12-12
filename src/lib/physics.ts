@@ -23,10 +23,37 @@ function matchTempo(g: Game) {
   return tempo[g.difficulty];
 }
 
+export function startCountdown(g: Game) {
+  g.startIn = 3;
+  if (g.phase === "paused") g.resume = "countdown";
+  else g.phase = "countdown";
+}
+
+function opensIn(g: Game) {
+  const early = matchTempo(g).early * (g.ball.hot ? 0.88 : 1);
+  const recovery = (player(g, opposite(g.lastHit)).swing - 0.16) / 2.8;
+  return Math.max(g.eta - early, recovery);
+}
+
 export function canSwing(g: Game) {
+  return g.phase === "rally" && !g.pending && opensIn(g) <= 0 && g.eta >= -matchTempo(g).late;
+}
+
+// The helper and contact adjudication share all timing rules, including
+// recovery, the shorter smash window and the guest's corrected ETA.
+export function swingGuide(g: Game) {
+  if (g.phase !== "rally" || g.lastHit !== -1 || g.pending || !Number.isFinite(g.eta)) return null;
   const { early, late } = matchTempo(g);
-  return !recovering(player(g, opposite(g.lastHit))) && g.pending !== "miss" &&
-    g.eta <= early * (g.ball.hot ? 0.88 : 1) && g.eta >= -late;
+  const remaining = g.eta + late;
+  const until = opensIn(g);
+  if (remaining <= 0 || remaining <= until) return null;
+  const open = until <= 0;
+  const window = early * (g.ball.hot ? 0.88 : 1) + late;
+  return {
+    open,
+    seconds: open ? remaining : until,
+    windowMs: Math.round((open ? window : remaining - until) * 1000),
+  };
 }
 
 export function impact(g: Game, sound: Sound, speed: number, x: number, z: number) {
@@ -94,7 +121,8 @@ function launch(g: Game, side: Side, shot: Stroke, timing: number) {
   g.shotKmh = Math.round(Math.hypot(b.vx, b.vy, b.vz) * 3.6);
   if (side === 1) g.myKmh = g.shotKmh;
   const incoming = intercept(b, opposite(side), serving, speed);
-  g.eta = incoming?.time ?? 5;
+  // A fault or let has no upcoming racket contact.
+  g.eta = incoming?.time ?? Infinity;
   g.call = "";
   g.landed = false;
   g.lastHit = side;
@@ -173,7 +201,13 @@ export function advance(g: Game, delta: number) {
     footwork(g.playerPaddle, 1, step, false, sprint);
     const solo = g.role === "solo";
     footwork(g.opponentPaddle, -1, step, solo && g.botDelay > 0, solo ? botRunSpeed(g.difficulty) : sprint);
-    if (g.phase === "ready") {
+    if (g.phase === "countdown") {
+      g.startIn = Math.max(0, g.startIn - step);
+      if (g.startIn < 1e-6) {
+        g.startIn = 0;
+        g.phase = "ready";
+      }
+    } else if (g.phase === "ready") {
       g.ball.x = g.server * serviceSide(g) * 0.7;
       g.ball.y = 1.25 + Math.sin(g.time * 3) * 0.06;
       g.ball.z = g.server * halfLength;

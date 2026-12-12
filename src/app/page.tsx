@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { CameraSelect } from "@/components/CameraSelect";
 import { Lobby, type LobbyState } from "@/components/Lobby";
+import { MatchClock } from "@/components/MatchClock";
 import { SensitivityControl } from "@/components/SensitivityControl";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { clamp, gameStateRef, resetMatch, views, type View, type Difficulty, type Phase } from "@/lib/gameRef";
@@ -46,10 +47,10 @@ export default function Game() {
   const online = g.role === "host" || g.role === "guest";
   const ping = useRef<HTMLSpanElement>(null);
   const rtt = useRef<number | null>(null);
-  const [{ swingNow, kmh }, setShotHud] = useState({ swingNow: false, kmh: 0 });
-  const syncPhase = useCallback((incoming: boolean) => {
+  const [kmh, setKmh] = useState(0);
+  const syncPhase = useCallback(() => {
     setPhase(gameStateRef.current.phase);
-    setShotHud({ swingNow: incoming, kmh: gameStateRef.current.myKmh });
+    setKmh(gameStateRef.current.myKmh);
   }, []);
 
   function back(tab: "ai" | "online") {
@@ -70,7 +71,9 @@ export default function Game() {
     g.difficulty = difficulty;
     g.phoneStandby = !withPhone && g.racket;
     resetMatch();
-    setPhase("ready");
+    g.phase = "waiting";
+    if (withPhone) markReady();
+    syncPhase();
     setScreen(withPhone ? "match" : "calibrate");
   }
 
@@ -122,7 +125,8 @@ export default function Game() {
     rtt.current = null;
     void openRoom(room, (status, code) => {
       if (status === "connected") {
-        setPhase("ready");
+        setPhase("waiting");
+        setKmh(0);
         if (gameStateRef.current.racket) {
           markReady();
           setScreen("match");
@@ -149,7 +153,7 @@ export default function Game() {
     else if (room) setLobby("failed");
     const resized = () => setFullscreen(!!document.fullscreenElement);
     const visibility = () => {
-      if (document.hidden && g.role !== "demo" && g.phase === "rally") command("pause");
+      if (document.hidden && g.role !== "demo" && (g.phase === "rally" || g.phase === "countdown")) command("pause");
     };
     document.addEventListener("visibilitychange", visibility);
     document.addEventListener("fullscreenchange", resized);
@@ -249,7 +253,7 @@ export default function Game() {
             <button className="icon" aria-label="Pause" onClick={() => command("pause")}><Pause /></button>
             {camera}
           </div>}
-        {phase === "rally" && swingNow && <div className="serve-area"><p className="cue">Swing</p></div>}
+        {(phase === "countdown" || phase === "rally") && <MatchClock phase={phase} />}
         {kmh > 0 && phase !== "over" && phase !== "paused" &&
           <output className="shot-meter" aria-label="Your last shot speed">
             <Gauge aria-hidden="true" /><b>{kmh}</b> km/h
@@ -261,8 +265,8 @@ export default function Game() {
         </p>}
         {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
-        {phase === "ready" && <div className="serve-area">
-          {!ready ? <p>Waiting for opponent</p> : g.server === 1 ?
+        {(phase === "waiting" || phase === "ready") && <div className="serve-area">
+          {phase === "waiting" || !ready ? <p>Waiting for opponent</p> : g.server === 1 ?
             <button className="primary" onClick={() => { unlockAudio(); command("serve"); }}><Play fill="currentColor" />{g.secondServe ? "Second serve" : "Serve"}</button> :
             <p>{g.secondServe ? "Opponent second serve" : "Opponent to serve"}</p>}
         </div>}

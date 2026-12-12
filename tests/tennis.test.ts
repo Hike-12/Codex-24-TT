@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, shotShape, step } from "../src/lib/flight";
 import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type Side, type Stroke } from "../src/lib/gameRef";
-import { advance, canSwing, strike, tempo } from "../src/lib/physics";
+import { advance, canSwing, startCountdown, strike, swingGuide, tempo } from "../src/lib/physics";
 import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
 const motion = { pitchRate: 0, turnRate: 0, bankRate: 0, force: 0, vertical: 0, lateral: 0, roll: 0, tilt: 0 };
@@ -698,5 +698,66 @@ test("five phone strokes fly differently and are playable at every AI and online
     assert.ok(stats.get("Lob")!.apex > drive.apex + 1.5);
     assert.ok(slice.spin < 0 && slice.depth < drive.depth && slice.rebound < drive.rebound);
     assert.ok(stats.get("Smash")!.pace > drive.pace + 5);
+  }
+});
+
+test("start gives three full seconds, ignores early strokes and freezes on pause", () => {
+  const g = gameStateRef.current;
+  for (const role of ["solo", "host"] as const) {
+    g.role = role;
+    resetMatch();
+    g.phase = "waiting";
+    startCountdown(g);
+    for (let i = 0; i < 720; i++) {
+      strike(g, 1, neutral);
+      assert.equal(g.phase, "countdown");
+      assert.equal(g.rally, 0);
+      assert.equal(swingGuide(g), null);
+      if (i === 275) {
+        g.phase = "paused";
+        const held = g.startIn;
+        for (let n = 0; n < 150; n++) advance(g, 1 / 60);
+        assert.equal(g.startIn, held);
+        g.phase = "countdown";
+      }
+      advance(g, step);
+    }
+    assert.equal(g.phase, "ready");
+    assert.equal(g.startIn, 0);
+    strike(g, 1, neutral);
+    assert.equal(g.rally, 1);
+    assert.equal(swingGuide(g), null);
+  }
+});
+
+test("the right-side timer opens on the same frame as contact and disappears on input and faults", () => {
+  const g = gameStateRef.current;
+  for (const difficulty of ["rookie", "club", "pro", "elite", "online"] as const) {
+    g.role = difficulty === "online" ? "host" : "solo";
+    g.difficulty = difficulty === "online" ? "club" : difficulty;
+    for (const power of [0.55, 0.9]) {
+      resetMatch();
+      g.server = -1;
+      strike(g, -1, { ...neutral, power });
+      const window = tempo[difficulty];
+      const early = window.early * (power >= 0.8 ? 0.88 : 1);
+      const guide = swingGuide(g)!;
+      assert.ok(!guide.open && Math.abs(guide.seconds - (g.eta - early)) < 0.001);
+      assert.equal(guide.windowMs, Math.round((early + window.late) * 1000));
+      for (let i = 0; i < 500 && !canSwing(g); i++) {
+        assert.equal(swingGuide(g)?.open, false);
+        advance(g, step);
+      }
+      assert.ok(swingGuide(g)?.open && canSwing(g));
+      strike(g, 1, neutral);
+      assert.equal(swingGuide(g), null);
+      assert.equal(canSwing(g), false);
+      for (let i = 0; i < 150 && g.lastHit === -1; i++) advance(g, step);
+      assert.equal(g.rally, 2);
+    }
+    resetMatch();
+    g.server = -1;
+    strike(g, -1, { ...neutral, roll: 1, across: 1 });
+    assert.equal(swingGuide(g), null);
   }
 });

@@ -2,14 +2,14 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useRef } from "react";
 import { NoToneMapping } from "three";
 import { gameStateRef, type View } from "@/lib/gameRef";
-import { advance, canSwing } from "@/lib/physics";
+import { advance } from "@/lib/physics";
 import { playImpact, playPoint } from "@/lib/audio";
 import { interpolateGuest } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
 import { PlayerAvatar } from "./OpponentAvatar";
 import TableArena from "./TableArena";
 
-type Props = { onPhase: (swing: boolean) => void; demo: boolean; view: View };
+type Props = { onPhase: () => void; demo: boolean; view: View };
 
 function Simulation({ onPhase }: Pick<Props, "onPhase">) {
   const render = useThree(state => state.advance);
@@ -26,7 +26,7 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [render]);
-  const previous = useRef({ phase: "", incoming: false, kmh: 0 });
+  const previous = useRef({ phase: "", kmh: 0 });
   const effect = useRef(0);
   const points = useRef(0);
   const samples = useRef({ seconds: 0, frames: 0 });
@@ -51,12 +51,10 @@ function Simulation({ onPhase }: Pick<Props, "onPhase">) {
     const score = g.localScore + g.awayScore;
     if (score > points.current && g.role !== "demo") playPoint(g.winner === 1, g.phase === "over", g.rally);
     points.current = score;
-    const incoming = g.phase === "rally" && g.lastHit === -1 && canSwing(g);
-    // With latency compensation the cue can close before the hit arrives.
     const last = previous.current;
-    if (g.role !== "demo" && (last.phase !== g.phase || last.incoming !== incoming || last.kmh !== g.myKmh)) {
-      previous.current = { phase: g.phase, incoming, kmh: g.myKmh };
-      onPhase(incoming);
+    if (g.role !== "demo" && (last.phase !== g.phase || last.kmh !== g.myKmh)) {
+      previous.current = { phase: g.phase, kmh: g.myKmh };
+      onPhase();
     }
   }, -1);
   return null;

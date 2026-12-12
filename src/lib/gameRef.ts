@@ -1,6 +1,6 @@
 export type Side = 1 | -1;
 export type Difficulty = "rookie" | "club" | "pro" | "elite";
-export type Phase = "ready" | "rally" | "point" | "over" | "paused";
+export type Phase = "waiting" | "countdown" | "ready" | "rally" | "point" | "over" | "paused";
 export type Role = "solo" | "host" | "guest" | "demo";
 export type Sound = "paddle" | "bounce" | "net";
 export type Stroke = { hand: Side; power: number; roll: number; tilt: number; across?: number; lift?: number };
@@ -25,7 +25,7 @@ function match() {
     phase: "ready" as Phase, resume: "ready" as Phase,
     role: "solo" as Role, difficulty: "club" as Difficulty, racket: false, phoneStandby: false,
     onHit: undefined as ((side: Side, speed: number) => void) | undefined,
-    time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
+    time: 0, accumulator: 0, delay: 0, startIn: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     landed: false, rally: 0, eta: 0, secondServe: false, call: "" as Call,
     shotKmh: 0, myKmh: 0,
