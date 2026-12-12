@@ -17,22 +17,26 @@ const lanes = [
 ];
 type Trace = ReturnType<typeof traceStroke>;
 
-// Compress depth into a small perspective court. Sample the exact same
-// trajectory for the drawn arc, moving ball and first-bounce mark.
+// Offset the near baseline so even a straight shot shows a visible arc
+// above its ground track. The net, ball and landing mark share this view.
 function project({ x, y, z }: Trace["path"][number]) {
   const t = (z + halfLength) / (2 * halfLength);
   const depth = t / (1.65 - 0.65 * t);
-  return [(246 + x * (10.7 + 7 * depth)).toFixed(1),
-    (34 + 108 * depth - y * (10 + 5 * depth)).toFixed(1)].join(" ");
+  const left = 270 - 55 * depth + x * (10 + 4 * depth);
+  const top = 36 + 104 * depth + x * (1.35 + 0.7 * depth) - y * (10 + 5 * depth);
+  return left.toFixed(1) + " " + top.toFixed(1);
 }
+
+const point = (x: number, z: number, y = 0) => project({ x, y, z });
+const netTop = "M" + point(-6, 0, 1.07) + "Q" + point(0, 0, 0.76) + " " + point(6, 0, 1.07);
 
 function MotionIllustration({ trace }: { trace: Trace }) {
   const { name, path, lane, result, time } = trace;
   const { start, end } = guides[name];
   const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const point = (x: number, z: number) => project({ x, y: 0, z });
   const line = (w: number, l: number) => [point(-w, -l), point(w, -l), point(w, l), point(-w, l)].join(" ");
   const arc = path.map(project);
+  const ground = path.map(p => point(p.x, p.z));
   const landing = arc[arc.length - 1]!;
   const marker = result === "bounce" ? "#dcfc38" : "#ff7948";
   const direction = lane < 0 ? "left" : lane > 0 ? "right" : "straight";
@@ -47,22 +51,24 @@ function MotionIllustration({ trace }: { trace: Trace }) {
         <polygon points={line(halfWidth, halfLength)} fill="#284cb0" />
         <polygon points={line(halfWidth, serviceLine)} fill="#2961cf" />
         <path d={"M" + point(0, -serviceLine) + "L" + point(0, serviceLine)} />
-        <path d="M168 75H324V65Q246 71 168 65Z" fill="#082653" fillOpacity=".68" stroke="none" />
-        <path d="M168 65Q246 71 324 65" fill="none" strokeWidth="2.3" />
-        <path d="M168 64V76M324 64V76" stroke="#102d6b" strokeWidth="3.5" />
+        <path d={netTop + "L" + point(6, 0) + "L" + point(-6, 0) + "Z"} fill="#082653" fillOpacity=".68" stroke="none" />
+        <path d={netTop} fill="none" strokeWidth="2.3" />
+        {[-6, 6].map(x => <path key={x} d={"M" + point(x, 0, 1.16) + "L" + point(x, 0)} stroke="#102d6b" strokeWidth="3.5" />)}
       </g>
-      <polyline points={path.map(p => point(p.x, p.z)).join(" ")} fill="none" stroke="#112c66" strokeDasharray="3 4" />
+      <polyline points={ground.join(" ")} fill="none" stroke="#112c66" strokeDasharray="3 4" />
       <polyline points={arc.join(" ")} fill="none" stroke="#102d6b" strokeWidth="4" strokeOpacity=".4" />
       <polyline points={arc.join(" ")} fill="none" stroke={marker} strokeWidth="2" />
       <g transform={"translate(" + landing + ")"}>
         <ellipse rx="10" ry="5" fill="none" stroke="white" strokeWidth="1.5" />
         <circle r="4" fill={marker} stroke="#122e5f" strokeWidth="1.2" />
       </g>
-      {!reduced && <g>
-        <animateTransform attributeName="transform" type="translate" values={arc.join(";")}
-          begin="0.52s" dur={time + "s"} fill="freeze" />
-        <circle r="5" fill={marker} stroke="#102d6b" strokeWidth="1.4" opacity="0">
-          <set attributeName="opacity" to="1" begin="0.52s" dur={time + "s"} />
+      {!reduced && <g opacity="0">
+        <set attributeName="opacity" to="1" begin="0.52s" dur={time + "s"} />
+        <ellipse rx="5" ry="2.5" fill="#061940" opacity=".6">
+          <animateTransform attributeName="transform" type="translate" values={ground.join(";")} begin="0.52s" dur={time + "s"} />
+        </ellipse>
+        <circle r="5" fill={marker} stroke="#102d6b" strokeWidth="1.4">
+          <animateTransform attributeName="transform" type="translate" values={arc.join(";")} begin="0.52s" dur={time + "s"} />
         </circle>
       </g>}
       <g transform={lane < 0 ? "translate(145 0) scale(-1 1)" : undefined}>
