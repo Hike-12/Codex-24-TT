@@ -4,7 +4,7 @@ import { NoToneMapping } from "three";
 import { gameStateRef, type View } from "@/lib/gameRef";
 import { advance } from "@/lib/physics";
 import { playImpact, playPoint } from "@/lib/audio";
-import { interpolateGuest } from "@/lib/peerManager";
+import { interpolateGuest, syncRacketWindow } from "@/lib/peerManager";
 import { BallAndEffects } from "./BallAndEffects";
 import { PlayerAvatar } from "./OpponentAvatar";
 import TableArena from "./TableArena";
@@ -44,6 +44,7 @@ function Simulation({ onPhase, clockTick }: Pick<Props, "onPhase" | "clockTick">
     }
     advance(g, dt);
     if (g.role === "guest") interpolateGuest(performance.now());
+    if (g.racket) syncRacketWindow();
     clockTick.current?.();
     if (effect.current !== g.effect.id) {
       effect.current = g.effect.id;

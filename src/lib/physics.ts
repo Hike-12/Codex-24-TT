@@ -12,10 +12,10 @@ const recovering = (p: Player) => p.swing > 0.16;
 // the fraction of lateral displacement retained after hitting on the run.
 export const tempo = {
   rookie: { speed: 1, early: 0.48, late: 0.17, sprint: 9, recovery: 0.28 },
-  club: { speed: 1.08, early: 0.34, late: 0.12, sprint: 9, recovery: 0.28 },
-  pro: { speed: 1.22, early: 0.235, late: 0.085, sprint: 7.2, recovery: 0.5 },
-  elite: { speed: 1.33, early: 0.185, late: 0.065, sprint: 7.2, recovery: 0.5 },
-  online: { speed: 1.27, early: 0.22, late: 0.09, sprint: 7.2, recovery: 0.5 },
+  club: { speed: 1.08, early: 0.39, late: 0.14, sprint: 9, recovery: 0.28 },
+  pro: { speed: 1.22, early: 0.265, late: 0.095, sprint: 7.2, recovery: 0.5 },
+  elite: { speed: 1.33, early: 0.2, late: 0.075, sprint: 7.2, recovery: 0.5 },
+  online: { speed: 1.27, early: 0.245, late: 0.1, sprint: 7.2, recovery: 0.5 },
 };
 
 function matchTempo(g: Game) {
@@ -35,9 +35,17 @@ function opensIn(g: Game) {
   return Math.max(g.eta - early, recovery);
 }
 
-export function canSwing(g: Game) {
-  return g.phase === "rally" && !g.pending && opensIn(g) <= 0 &&
+export function canSwing(g: Game, lead = 0) {
+  return g.phase === "rally" && !g.pending && opensIn(g) <= lead &&
     g.eta >= -Math.min(matchTempo(g).late, g.reachLimit);
+}
+
+// Listening can start just ahead of contact eligibility to cover transport
+// and peak capture. The simulation still judges the finished swing normally.
+export function motionWindow(g: Game, lead = 0) {
+  if (g.role === "demo") return !!g.onPractice;
+  if (g.phase === "ready") return g.server === 1;
+  return g.lastHit === -1 && canSwing(g, lead);
 }
 
 // The helper and contact adjudication share all timing rules, including

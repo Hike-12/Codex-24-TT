@@ -155,6 +155,7 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
   let armed = true, lastSwing = -Infinity;
   let previousAt = -Infinity, previousLateral = 0, minimum = Infinity;
   let previous: MotionSample | undefined;
+  let preparation: MotionSample | undefined;
   let pending: {
     first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
     lateral: number; samples: number; deliberate: boolean;
@@ -173,9 +174,26 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, path, sweep), lastSwing, deliberate);
   }
 
-  function sample(motion: MotionSample, now: number) {
+  function sample(motion: MotionSample, now: number, listening = true) {
     const speed = angularSpeed(motion);
     const { force } = motion;
+    const gap = now - previousAt;
+    // Returning to a ready position must not spend the next stroke's cooldown.
+    // If that movement crosses the opening cue, wait for it to settle or
+    // reverse so an ongoing backswing cannot play the ball on its own.
+    const continuing = preparation && gap <= 80 && sameStroke(preparation, motion);
+    if (!listening || continuing) {
+      preparation = continuing || speed >= 120 || force >= 8.5 ? motion : undefined;
+      pending = undefined;
+      previous = undefined;
+      previousAt = now;
+      previousLateral = 0;
+      armed = true;
+      lastSwing = -Infinity;
+      minimum = Infinity;
+      return false;
+    }
+    preparation = undefined;
     const lateral = Math.abs(motion.lateral) > Math.max(4, force * 0.42) ? motion.lateral : 0;
     const elapsed = now - lastSwing;
     if (pending && elapsed > peakWindowMs) flush();
@@ -202,7 +220,6 @@ export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boole
     if (speed < 50 && force < 2.5) armed = true;
     // Recover even without a quiet sample. For sustained readings require
     // a fresh rise so a single long follow-through doesn't auto-repeat.
-    const gap = now - previousAt;
     const sparse = gap > 80;
     // A 30 Hz device may only deliver one sample after the trigger.
     // Count a consistent lead-in without extending the capture window.

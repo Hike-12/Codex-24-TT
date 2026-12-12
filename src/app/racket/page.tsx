@@ -6,13 +6,13 @@ import { SensitivityControl } from "@/components/SensitivityControl";
 import { StaminaBar } from "@/components/StaminaBar";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
 import { fullStamina, smashCost } from "@/lib/gameRef";
-import { leaveRoom, markReady, openRoom, pauseFromRacket, swingRacket } from "@/lib/peerManager";
+import { leaveRoom, markReady, openRoom, pauseFromRacket, racketListening, swingRacket } from "@/lib/peerManager";
 
 export default function Racket() {
   const [code, setCode] = useState("");
   const [stamina, setStamina] = useState(fullStamina);
   const [status, setStatus] = useState<"idle" | "joining" | "connected" | "failed" | "closed">("idle");
-  const { mode, calibrate, disable, sensitivity, changeSensitivity, controls } = useGyroPaddle(swingRacket);
+  const { mode, calibrate, disable, sensitivity, changeSensitivity, controls } = useGyroPaddle(swingRacket, racketListening);
   const drag = useRef<{ x: number; y: number; time: number } | null>(null);
   const touch = mode === "unavailable";
   const ready = status === "connected" && (mode === "gyro" || touch);
@@ -86,7 +86,7 @@ export default function Racket() {
         <Smartphone className="reticle" />
         <h2>SPIN Racket</h2>
         {status === "connected" ? <>
-          <p role="status">{mode === "gyro" ? "Hold the screen toward you. Sweep left or right to aim. Recenter if you change your grip." :
+          <p role="status">{mode === "gyro" ? "Keep the screen facing you. Reset your grip between shots. Swing when the timer turns lime." :
             touch ? "Swipe left or right to aim, up for a lob or down for a low shot." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"

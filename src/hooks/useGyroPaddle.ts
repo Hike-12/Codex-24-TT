@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ShotInput } from "@/lib/gameRef";
+import { gameStateRef, type ShotInput } from "@/lib/gameRef";
 import { racketControls } from "@/lib/racket";
 import { calibrateGrip, peakWindowMs, readMotion, sensitivityRange, swingDetector, wristHistory } from "@/lib/swing";
-import { playStroke } from "@/lib/peerManager";
+import { playMotion } from "@/lib/peerManager";
+import { motionWindow } from "@/lib/physics";
 
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 const sensitivityKey = "spin-sensitivity";
 
-export function useGyroPaddle(onSwing: (input: ShotInput) => void = playStroke) {
+const listenLocally = () => motionWindow(gameStateRef.current, 0.02);
+
+export function useGyroPaddle(onSwing: (input: ShotInput) => void = playMotion, listening = listenLocally) {
   const [controls] = useState(() => racketControls(onSwing));
   const [mode, setMode] = useState<Mode>("pointer");
   const [sensitivity, setSensitivity] = useState(100);
@@ -121,7 +124,7 @@ export function useGyroPaddle(onSwing: (input: ShotInput) => void = playStroke) 
           active.current = true;
           setMode("gyro");
         }
-        if (detector.sample(motion, now)) {
+        if (detector.sample(motion, now, listening())) {
           window.clearTimeout(timer);
           timer = window.setTimeout(detector.flush, peakWindowMs);
         }

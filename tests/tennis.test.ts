@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, shotShape, step } from "../src/lib/flight";
 import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type ShotInput, type Side, type Stroke } from "../src/lib/gameRef";
-import { advance, canSwing, startCountdown, strike, swingGuide, tempo } from "../src/lib/physics";
+import { advance, canSwing, motionWindow, startCountdown, strike, swingGuide, tempo } from "../src/lib/physics";
 import { examples, traceStroke } from "../src/lib/practice";
 import { racketControls } from "../src/lib/racket";
 import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
@@ -249,6 +249,50 @@ test("trigger thresholds, quiet re-arm, cooldown and forced recovery through fol
   assert.equal(shots.length, 2);
   input(630, 0, 8.5);
   assert.equal(shots.length, 3);
+});
+
+test("repositioning does not take a swing, set its aim, or consume the next cooldown", () => {
+  for (const hz of [30, 60, 120]) {
+    const shots: Stroke[] = [];
+    const detector = swingDetector(shot => shots.push(shot));
+    const interval = 1000 / hz;
+    const adjustment = { ...motion, lateral: -14, force: 14, turnRate: -175, roll: -0.8 };
+    const drive = { ...motion, forward: 12, force: 12, roll: 0.25 };
+    for (let i = 0; i < 20; i++) {
+      assert.equal(detector.sample(adjustment, interval * i, false), false);
+    }
+    // The same backswing crosses into the new return window.
+    assert.equal(detector.sample(adjustment, interval * 20, true), false);
+    assert.equal(detector.sample(adjustment, interval * 21, true), false);
+    detector.flush();
+    assert.equal(shots.length, 0);
+    // A reversal should work immediately without a 300 ms wait.
+    assert.equal(detector.sample(drive, interval * 22, true), true);
+    detector.sample(drive, interval * 23, true);
+    detector.flush();
+    assert.equal(shots.length, 1);
+    assert.equal(shots[0]!.roll, 0.25);
+    assert.equal(shots[0]!.across, 0);
+  }
+});
+
+test("closing the motion window cancels unfinished capture but preserves a queued smash tap", () => {
+  const inputs: ShotInput[] = [];
+  const controls = racketControls(input => inputs.push(input));
+  const detector = swingDetector(controls.motion);
+  const drive = { ...motion, forward: 12, force: 12 };
+  detector.sample(drive, 0);
+  detector.sample(motion, 15, false);
+  detector.flush();
+  assert.equal(inputs.length, 0);
+  detector.sample(drive, 60);
+  detector.sample(drive, 76);
+  detector.flush();
+  detector.sample({ ...motion, turnRate: 240 }, 100, false);
+  controls.press(135);
+  controls.tap(135);
+  assert.deepEqual(inputs[1], { boost: 1 });
+  assert.equal(inputs.length, 2);
 });
 
 test("a held follow-through never auto-repeats", () => {
@@ -1108,6 +1152,48 @@ test("start gives three full seconds, ignores early strokes and freezes on pause
     assert.equal(g.rally, 1);
     assert.equal(swingGuide(g), null);
   }
+});
+
+test("phone motion is live only for practice, our serve or our next playable return", () => {
+  const g = gameStateRef.current;
+  for (const role of ["solo", "host", "guest"] as const) {
+    g.role = role;
+    g.difficulty = "club";
+    resetMatch();
+    g.server = 1;
+    assert.ok(motionWindow(g));
+    for (const phase of ["waiting", "countdown", "paused", "point", "over"] as const) {
+      g.phase = phase;
+      assert.ok(!motionWindow(g));
+    }
+    g.phase = "ready";
+    g.server = -1;
+    assert.ok(!motionWindow(g));
+    g.phase = "rally";
+    g.eta = 0.1;
+    g.lastHit = 1;
+    assert.ok(!motionWindow(g));
+    g.lastHit = -1;
+    g.eta = Infinity;
+    assert.ok(!motionWindow(g));
+    const early = (role === "solo" ? tempo.club : tempo.online).early;
+    g.eta = early + 0.08;
+    assert.ok(!motionWindow(g, 0.02));
+    g.eta = early + 0.01;
+    assert.ok(motionWindow(g, 0.02) && !motionWindow(g));
+    g.eta = 0.1;
+    assert.ok(motionWindow(g));
+    strike(g, 1, neutral);
+    assert.ok(!motionWindow(g));
+    g.pending = null;
+    g.eta = -0.18;
+    assert.ok(!motionWindow(g));
+  }
+  g.role = "demo";
+  assert.ok(!motionWindow(g));
+  g.onPractice = () => {};
+  assert.ok(motionWindow(g));
+  g.onPractice = undefined;
 });
 
 test("the right-side timer opens on the same frame as contact and disappears on input and faults", () => {

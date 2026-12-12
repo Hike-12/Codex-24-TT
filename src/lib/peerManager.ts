@@ -1,6 +1,6 @@
 import type { DataConnection, Peer } from "peerjs";
 import { calls, clamp, fullStamina, gameStateRef, maxDrivePower, resetMatch, shotNames, type Phase, type ShotInput, type Side, type Sound, type Stroke } from "./gameRef";
-import { impact, startCountdown, strike } from "./physics";
+import { impact, motionWindow, startCountdown, strike } from "./physics";
 import { peakWindowMs } from "./swing";
 
 const interval = 1000 / 45;
@@ -26,6 +26,7 @@ type Session = {
   supportsTiming?: boolean;
   supportsStamina?: boolean;
   motion?: boolean;
+  listening?: boolean;
   rtt?: number;
 };
 
@@ -56,9 +57,28 @@ export function markReady(mode: Mode = "match", motion = false) {
 // The guest's separate match round trip is already reflected in g.eta.
 export function inputDelay(localMotion: boolean) {
   const g = gameStateRef.current;
-  if (!g.racket || g.phoneStandby) return localMotion ? peakWindowMs / 1000 : 0;
+  // Leave a sensor/render frame of margin at the closing edge of the cue.
+  const captureMs = peakWindowMs + 30;
+  if (!g.racket || g.phoneStandby) return localMotion ? captureMs / 1000 : 0;
   const phone = sessions.racket;
-  return ((phone.motion ? peakWindowMs : 0) + Math.min(80, (phone.rtt ?? 0) / 2)) / 1000;
+  return ((phone.motion ? captureMs : 0) + Math.min(80, (phone.rtt ?? 0) / 2)) / 1000;
+}
+
+// Only send transitions. The controller keeps tracking grip while the
+// player is preparing, without starting a swing or its cooldown.
+export function syncRacketWindow() {
+  const phone = sessions.racket;
+  if (!phone.ready || !phone.motion) return;
+  const g = gameStateRef.current;
+  const lead = 0.02 + Math.min(0.08, (phone.rtt ?? 0) / 2000);
+  const listening = !g.phoneStandby && motionWindow(g, lead);
+  if (phone.listening === listening) return;
+  phone.listening = listening;
+  send("racket", listening ? "listen" : "rest");
+}
+
+export function racketListening() {
+  return sessions.racket.listening !== false;
 }
 
 const keyboardSmash: Stroke = { hand: 1, power: 0.9, roll: 0, tilt: 0 };
@@ -83,6 +103,13 @@ export function playStroke(shot: ShotInput = keyboardSmash) {
       (g.role !== "solo" && !sessions.match.ready)) return;
   if (g.role === "guest") send("match", shot);
   else strike(g, 1, shot);
+}
+
+export function playMotion(input: ShotInput) {
+  // Reject a movement captured during setup without locking in a miss.
+  // Taps must still be able to upgrade a drive already queued for contact.
+  if (input !== "tap" && !("boost" in input) && !motionWindow(gameStateRef.current)) return;
+  playStroke(input);
 }
 
 function validId(id: unknown): id is number {
@@ -392,6 +419,7 @@ export async function openRoom(
           return;
         }
         if (racket && room) {
+          if (action === "listen" || action === "rest") session.listening = action === "listen";
           if (action && typeof action === "object" && "stamina" in action) {
             const value = action.stamina;
             if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= fullStamina) onStamina?.(value);
@@ -423,7 +451,7 @@ export async function openRoom(
         const shot = readStroke(action, racket);
         if (shot && session.ready && session.stopStream) {
           if (!racket) strike(g, -1, shot);
-          else if (!g.phoneStandby) playStroke(shot);
+          else if (!g.phoneStandby) playMotion(shot);
         }
         if (racket) return;
         if (action === "restart" && g.phase === "over") command("restart");

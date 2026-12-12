@@ -156,7 +156,7 @@ export function Lobby({ state, difficulty, setDifficulty, start, pair, racket, c
           </button>}
         </section>
         <p><strong>Shape your shot.</strong> Sweep left or right to aim. Try the Motion tab to see your swing before a match. Raise Sensitivity for smaller flicks. Tap Recenter if your grip shifts.</p>
-        <p><strong>Swing time.</strong> The timer on the right counts down to your return. Swing when it turns lime. The time left to hit is shorter against a smash.</p>
+        <p><strong>Swing time.</strong> Reset your grip after each shot. Your phone ignores that movement while the ball travels away. Swing when the timer turns lime. Smashes give you less time.</p>
         <p><strong>Smash.</strong> Swing level, then tap before contact. With touch controls on a paired phone, swipe sideways first. You start with two smashes. Two regular returns restore one.</p>
         <p><strong>Mouse and touch.</strong> Click or tap either side of the court to aim. Press Space to spend a smash.</p>
         <p><strong>Scoring.</strong> Either service box counts. Two faults lose the point. Reach 7 and lead by 2 to win.</p>
