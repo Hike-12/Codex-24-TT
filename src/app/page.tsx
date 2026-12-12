@@ -38,7 +38,8 @@ export default function Game() {
   }, []);
 
   function openPanel(next: Panel) {
-    pausedForMenu.current = g.phase === "rally";
+    pausedForMenu.current = g.phase === "rally" || g.phase === "point" ||
+      (g.phase === "ready" && g.server === -1);
     if (pausedForMenu.current) command("pause");
     setPanel(next);
   }

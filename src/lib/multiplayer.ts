@@ -15,6 +15,8 @@ let received = -1;
 let lastEffect = -1;
 let lastSent = 0;
 let generation = 0;
+let watchdog: number | undefined;
+let lastPacket = 0;
 
 export function command(action: Command) {
   const g = gameStateRef.current;
@@ -38,6 +40,7 @@ function receive(data: unknown) {
   const v = new Float32Array(data);
   if (!v.every(Number.isFinite) || v[0]! <= received) return;
   received = v[0]!;
+  lastPacket = performance.now();
   const opponent = g.opponentPaddle;
   opponent.target = clamp(-v[1]!, -0.83, 0.83);
   opponent.tilt = clamp(v[2]!, -1, 1);
@@ -86,6 +89,8 @@ export function leaveRoom() {
   generation++;
   const previous = session;
   session = undefined;
+  window.clearInterval(watchdog);
+  if (control?.open) control.send("leave");
   channel?.close();
   channel = undefined;
   control = undefined;
@@ -105,13 +110,8 @@ export async function openRoom(room: string | null, status: Status) {
   try {
     const { Peer } = await import("peerjs");
     if (id !== generation) return;
-    const turn = process.env.NEXT_PUBLIC_TURN_URL;
-    const peer = session = new Peer(turn ? {
-      config: { iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: turn, username: process.env.NEXT_PUBLIC_TURN_USER, credential: process.env.NEXT_PUBLIC_TURN_PASSWORD },
-      ] },
-    } : {});
+    // PeerJS supplies STUN and TURN defaults for direct and relayed paths.
+    const peer = session = new Peer();
     peer.on("error", failed);
     peer.on("open", peerId => {
       if (room) connect(peer.connect(room, { reliable: true }));
@@ -124,12 +124,14 @@ export async function openRoom(room: string | null, status: Status) {
     function connect(connection: DataConnection) {
       control = connection;
       connection.on("error", failed);
-      connection.on("close", () => {
+      function disconnected() {
         if (generation !== id) return;
         leaveRoom();
         status("closed");
-      });
+      }
+      connection.on("close", disconnected);
       connection.on("data", action => {
+        if (action === "leave") return disconnected();
         if (room || id !== generation) return;
         const g = gameStateRef.current;
         if (action === "serve" && g.server === -1) command("serve");
@@ -151,10 +153,14 @@ export async function openRoom(room: string | null, status: Status) {
           sequence = 0;
           gameStateRef.current.role = room ? "guest" : "host";
           resetMatch();
+          lastPacket = performance.now();
+          watchdog = window.setInterval(() => {
+            if (performance.now() - lastPacket > 12000) disconnected();
+          }, 2000);
           status("connected");
         };
         state.onerror = failed;
-        state.onclose = failed;
+        state.onclose = disconnected;
       });
     }
   } catch {

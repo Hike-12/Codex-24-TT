@@ -1,7 +1,7 @@
 import { RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
-import { Color, Group, Mesh, Vector3 } from "three";
+import { useEffect, useMemo, useRef } from "react";
+import { CanvasTexture, Color, Group, Mesh, SRGBColorSpace, Vector3 } from "three";
 import { gameStateRef } from "@/lib/gameRef";
 
 const ice = new Color(0.045, 2.1, 3);
@@ -12,7 +12,36 @@ const shoulder = new Vector3(), wrist = new Vector3(), elbow = new Vector3();
 const grip = new Vector3(0, -0.167, 0);
 const axis = new Vector3();
 
+function rubberSurface() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const context = canvas.getContext("2d")!;
+  const light = context.createRadialGradient(115, 95, 12, 150, 100, 424);
+  light.addColorStop(0, "#ff5250");
+  light.addColorStop(0.48, "#fa1e33");
+  light.addColorStop(1, "#b00829");
+  context.fillStyle = light;
+  context.fillRect(0, 0, 512, 512);
+  context.fillStyle = "#65071d55";
+  for (let row = 0; row < 86; row++) {
+    for (let col = 0; col < 86; col++) {
+      context.fillRect(col * 6 + (row % 2) * 3, row * 6, 2.6, 2.6);
+    }
+  }
+  context.fillStyle = "#770b27aa";
+  context.textAlign = "center";
+  context.font = "italic 900 34px Arial";
+  context.translate(256, 256);
+  context.rotate(-Math.PI / 2);
+  context.fillText("SPIN", 0, 171);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 function Paddle({ near = false }: { near?: boolean }) {
+  const surface = useMemo(rubberSurface, []);
+  useEffect(() => () => surface.dispose(), [surface]);
   return (
     <group scale={near ? 1.07 : 1}>
       <group scale={[1, 1.1, 1]} rotation-x={Math.PI / 2}>
@@ -26,7 +55,7 @@ function Paddle({ near = false }: { near?: boolean }) {
         </mesh>
         <mesh position-y={0.019}>
           <cylinderGeometry args={[0.116, 0.116, 0.009, 48]} />
-          <meshStandardMaterial color={near ? "#ec1936" : "#ed3741"} roughness={0.54} />
+          <meshStandardMaterial map={surface} roughness={0.61} />
         </mesh>
       </group>
       <RoundedBox args={[0.056, 0.182, 0.043]} radius={0.012} smoothness={2} position={[0, -0.19, 0.009]}>
@@ -74,11 +103,11 @@ export function OpponentAvatar() {
   const racket = useRef<Group>(null!);
   useFrame(() => {
     const { opponentPaddle: p, ball, time } = gameStateRef.current;
-    body.current.position.set(p.x * 0.45 + 0.09, 0.29 + Math.sin(time * 2) * 0.008, -1.71);
+    body.current.position.set(p.x * 0.52 + 0.16, 0.055 + Math.sin(time * 2) * 0.008, -1.61);
     body.current.rotation.set(0.17, -p.x * 0.22, -p.x * 0.27);
     body.current.updateMatrixWorld();
     head.current.lookAt(ball.x, Math.max(0.12, ball.y), ball.z);
-    racket.current.position.set(p.x, p.y + 0.068, p.z);
+    racket.current.position.set(p.x, p.y + 0.042, p.z);
     racket.current.rotation.set(-p.pitch + p.swing * 0.48, p.yaw, -p.roll);
     shoulder.set(-0.195, 0.112, 0).applyMatrix4(body.current.matrixWorld);
     wrist.copy(grip).applyQuaternion(racket.current.quaternion).add(racket.current.position);
@@ -101,10 +130,16 @@ export function OpponentAvatar() {
           <capsuleGeometry args={[0.145, 0.065, 12, 32]} />
           <meshStandardMaterial color={shell} roughness={0.34} metalness={0.18} />
         </mesh>
-        <mesh position={[0, 0.092, 0.12]} rotation-z={-0.3}>
-          <boxGeometry args={[0.066, 0.014, 0.008]} />
-          <meshBasicMaterial color={ice} />
+        <mesh position={[0, 0.255, 0.013]}>
+          <cylinderGeometry args={[0.071, 0.078, 0.088, 18]} />
+          <meshStandardMaterial color={joint} />
         </mesh>
+        {[0, 1, 2].map(i => (
+          <mesh key={i} position={[0.052 + i * 0.018, 0.116, 0.117 - i * 0.005]} rotation-z={-0.38}>
+            <boxGeometry args={[0.012, 0.033, 0.008]} />
+            <meshStandardMaterial color="#116389" />
+          </mesh>
+        ))}
         {[-1, 1].map(side => (
           <mesh key={side} position={[side * 0.199, 0.11, 0]}>
             <sphereGeometry args={[0.074, 20, 16]} />
@@ -119,7 +154,7 @@ export function OpponentAvatar() {
           <capsuleGeometry args={[0.049, 0.13, 6, 18]} />
           <meshStandardMaterial color={joint} />
         </mesh>
-        <group ref={head} position={[0, 0.393, 0.048]}>
+        <group ref={head} position={[0, 0.419, 0.048]}>
           <RoundedBox args={[0.306, 0.253, 0.27]} radius={0.11} smoothness={5}>
             <meshStandardMaterial color={shell} metalness={0.22} roughness={0.24} />
           </RoundedBox>

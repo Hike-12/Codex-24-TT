@@ -44,25 +44,50 @@ function makeNet() {
   return texture;
 }
 
+function slateSurface() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 1024;
+  const c = canvas.getContext("2d")!;
+  const wash = c.createRadialGradient(256, 380, 64, 256, 390, 665);
+  wash.addColorStop(0, "#204264");
+  wash.addColorStop(1, "#0b2037");
+  c.fillStyle = wash;
+  c.fillRect(0, 0, 512, 1024);
+  const shade = c.createLinearGradient(0, 496, 0, 577);
+  shade.addColorStop(0, "transparent");
+  shade.addColorStop(0.21, "#01061875");
+  shade.addColorStop(1, "transparent");
+  c.fillStyle = shade;
+  c.fillRect(0, 496, 512, 81);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 function Court() {
+  const slate = useMemo(slateSurface, []);
   const net = useMemo(makeNet, []);
-  useEffect(() => () => net.dispose(), [net]);
+  useEffect(() => () => {
+    slate.dispose();
+    net.dispose();
+  }, [net, slate]);
   return (
     <group>
-      <mesh position-y={-0.032}>
+      <mesh position-y={-0.034}>
         <boxGeometry args={[1.525, 0.064, 2.74]} />
         <meshStandardMaterial color="#0c2038" metalness={0.42} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2}>
         <planeGeometry args={[1.525, 2.74]} />
-        <meshStandardMaterial color="#183859" roughness={0.78} metalness={0.1} />
+        <meshStandardMaterial map={slate} roughness={0.78} metalness={0.16} />
       </mesh>
       <mesh position-y={-0.056}>
         <boxGeometry args={[1.528, 0.005, 2.744]} />
         <meshBasicMaterial color={cyan} toneMapped={false} />
       </mesh>
       <mesh position-y={0.0006}>
-        <boxGeometry args={[0.004, 0.001, 2.74]} />
+        <boxGeometry args={[0.011, 0.001, 2.74]} />
         <meshBasicMaterial color={white} toneMapped={false} />
       </mesh>
       {[-1, 1].map(sign => (
@@ -71,8 +96,8 @@ function Court() {
             <boxGeometry args={[0.015, 0.001, 2.74]} />
             <meshBasicMaterial color={white} toneMapped={false} />
           </mesh>
-          <mesh position={[0, 0.0007, sign * (halfLength - 0.008)]}>
-            <boxGeometry args={[1.525, 0.001, 0.015]} />
+          <mesh position={[0, 0.0007, sign * (halfLength - 0.011)]}>
+            <boxGeometry args={[1.525, 0.001, 0.022]} />
             <meshBasicMaterial color={white} toneMapped={false} />
           </mesh>
           {[-1, 1].map(end => (
@@ -127,7 +152,7 @@ export default function TableArena() {
         <Lightformer position={[-3, 1, 0]} rotation-y={Math.PI / 2} scale={[3, 2, 1]} intensity={4} color="#7abaff" />
         <Lightformer position={[3, 1, 0]} rotation-y={-Math.PI / 2} scale={[2, 3, 1]} intensity={3} color="#d0faff" />
       </Environment>
-      <Sparkles count={60} scale={[5, 2, 3]} position={[0, 0.62, -1]} size={1.6} speed={0.17} opacity={0.48} color="#a0ddff" />
+      <Sparkles count={48} scale={[5, 2, 3]} position={[0, 0.62, -1]} size={1.25} speed={0.17} opacity={0.36} color="#a0ddff" />
       <Court />
     </>
   );

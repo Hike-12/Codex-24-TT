@@ -185,7 +185,7 @@ input { width: 100%; min-width: 0; padding: 12px; font-size: 14px; background: #
   .hints { font-size: 12px }
   footer { bottom: max(20px, env(safe-area-inset-bottom)) }
 }
-@media (max-height: 620px) and (orientation: landscape) {
+@media (max-height: 740px) and (orientation: landscape) {
   header { top: 10px }
   h1 { font-size: 30px }
   .score-wrap { top: 0; gap: 4px }

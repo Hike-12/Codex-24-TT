@@ -17,7 +17,7 @@ function contactMap() {
   return new CanvasTexture(canvas);
 }
 
-const taper = (t: number) => t * t;
+const taper = (t: number) => t;
 const normal = new Color(1.3, 0.55, 0.08);
 const smash = new Color(2.8, 0.065, 0.02);
 
@@ -43,7 +43,7 @@ export function BallAndEffects() {
       const material = trail.current.material as MeshBasicMaterial;
       material.color.copy(b.hot ? smash : normal);
       material.transparent = true;
-      material.opacity = 0.58;
+      material.opacity = 0.72;
     }
     for (const [i, ring] of g.rings.entries()) {
       const mesh = rings.current[i]!;
@@ -56,7 +56,7 @@ export function BallAndEffects() {
   });
   return (
     <>
-      <Trail ref={trail} width={0.43} length={1.1} color={normal} attenuation={taper}>
+      <Trail ref={trail} width={0.84} length={1.4} color="#ffaf36" attenuation={taper}>
         <mesh ref={ball}>
           <sphereGeometry args={[radius, 32, 20]} />
           <meshStandardMaterial color="#ff9a18" emissive="#ff6b00" roughness={0.23} />

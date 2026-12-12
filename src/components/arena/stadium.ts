@@ -100,9 +100,10 @@ export function stadium(aspect: number) {
       c.translate(x, y);
       c.rotate(sign * 0.35);
       const beam = c.createLinearGradient(0, 4, 0, 550);
-      beam.addColorStop(0, "#96d9ff3b");
+      beam.addColorStop(0, "#96d9ff2b");
       beam.addColorStop(1, "#367bd400");
       c.fillStyle = beam;
+      c.filter = "blur(14px)";
       for (let k = 0; k < 5; k++) {
         c.beginPath();
         c.moveTo(-76 + k * 30, 0);
