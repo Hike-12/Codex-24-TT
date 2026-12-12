@@ -5,7 +5,7 @@ import { armSmash, clamp, gameStateRef } from "@/lib/gameRef";
 type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 
-export function useGyroPaddle() {
+export function useGyroPaddle(onSwing = armSmash) {
   const [mode, setMode] = useState<Mode>("pointer");
   const active = useRef(false);
   const neutral = useRef<Quaternion | null>(null);
@@ -73,9 +73,9 @@ export function useGyroPaddle() {
     }
     function flick(event: DeviceMotionEvent) {
       const z = event.acceleration?.z;
-      if (!active.current || z == null || z > -6 || event.timeStamp - lastFlick < 350) return;
+      if (!active.current || !neutral.current || z == null || z > -6 || event.timeStamp - lastFlick < 350) return;
       lastFlick = event.timeStamp;
-      armSmash();
+      onSwing();
     }
     window.addEventListener("deviceorientation", orient);
     window.addEventListener("devicemotion", flick);
@@ -84,7 +84,7 @@ export function useGyroPaddle() {
       window.removeEventListener("deviceorientation", orient);
       window.removeEventListener("devicemotion", flick);
     };
-  }, []);
+  }, [onSwing]);
 
   return { mode, calibrate, disable, active };
 }

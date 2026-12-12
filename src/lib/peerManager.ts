@@ -1,5 +1,5 @@
 import type { DataConnection, Peer } from "peerjs";
-import { clamp, gameStateRef, resetMatch, type Phase, type Sound } from "./gameRef";
+import { armSmash, clamp, gameStateRef, resetMatch, type Phase, type Sound } from "./gameRef";
 import { impact, serve } from "./physics";
 
 const interval = 1000 / 45;
@@ -22,6 +22,10 @@ let otherReady = false;
 
 export function markReady() {
   if (control?.open) control.send("ready");
+}
+
+export function swingRacket() {
+  if (control?.open) control.send("swing");
 }
 
 export function command(action: Command) {
@@ -114,7 +118,7 @@ function applySnapshot(packet: Int16Array, lastEffect: number | undefined) {
   return packet[13];
 }
 
-function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms: number) => void) {
+function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms: number) => void, racket: boolean, joining: boolean) {
   const g = gameStateRef.current;
   const host = g.role === "host";
   const outgoing = new Int16Array(host ? 18 : 4);
@@ -138,7 +142,7 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
       }
       return;
     }
-    if (data.byteLength !== (host ? 8 : 36)) return;
+    if (data.byteLength !== (host || racket ? 8 : 36)) return;
     const packet = new Int16Array(data);
     const seq = packet[0]!;
     if (received !== undefined) {
@@ -147,6 +151,13 @@ function startStream(state: RTCDataChannel, disconnected: () => void, ping: (ms:
     }
     received = seq;
     lastPacket = performance.now();
+    if (racket) {
+      if (!joining) {
+        g.playerPaddle.target = clamp(packet[1]! / 1000, -0.83, 0.83);
+        g.playerPaddle.tilt = clamp(packet[2]! / 1000, -1, 1);
+      }
+      return;
+    }
     const opponent = g.opponentPaddle;
     opponent.target = clamp(-packet[1]! / 1000, -0.83, 0.83);
     opponent.tilt = clamp(packet[2]! / 1000, -1, 1);
@@ -190,12 +201,14 @@ export function leaveRoom() {
   peer?.destroy();
   peer = undefined;
   gameStateRef.current.role = "solo";
+  gameStateRef.current.racket = false;
   resetMatch();
 }
 
 export async function openRoom(
   room: string | null, status: Status,
   ping: (ms: number) => void, ready: () => void,
+  mode: "match" | "racket" = "match",
 ) {
   leaveRoom();
   const id = generation;
@@ -206,6 +219,12 @@ export async function openRoom(
   };
   const failed = () => finish("failed");
   const disconnected = () => finish("closed");
+  const racket = mode === "racket";
+  const prefix = racket ? "SPIN-RACKET-" : "SPIN-";
+  let registered = false;
+  window.setTimeout(() => {
+    if (id === generation && !registered) failed();
+  }, 15000);
   try {
     const { Peer, util } = await import("peerjs");
     if (id !== generation) return;
@@ -217,7 +236,7 @@ export async function openRoom(
     };
     function register(attempt: number) {
       const code = room ?? createCode();
-      const client = peer = room ? new Peer({ config }) : new Peer("SPIN-" + code, { config });
+      const client = peer = room ? new Peer({ config }) : new Peer(prefix + code, { config });
       client.on("error", error => {
         if (peer !== client) return;
         if (!room && error.type === "unavailable-id" && attempt < 4) {
@@ -227,7 +246,8 @@ export async function openRoom(
       });
       client.on("open", () => {
         if (id !== generation || control) return;
-        if (room) connect(client.connect("SPIN-" + room, { reliable: true }), code);
+        registered = true;
+        if (room) connect(client.connect(prefix + room, { reliable: true }), code);
         else status("waiting", code);
       });
       client.on("connection", connection => {
@@ -242,12 +262,24 @@ export async function openRoom(
       connection.on("data", action => {
         if (id !== generation) return;
         if (action === "leave") return disconnected();
+        const g = gameStateRef.current;
+        if (racket) {
+          if (room) return;
+          if (action === "ready") {
+            otherReady = true;
+            ready();
+          }
+          if (action === "swing" && otherReady && stopStream) {
+            if (g.phase === "ready" && g.server === 1) command("serve");
+            else if (g.phase === "rally") armSmash();
+          }
+          return;
+        }
         if (action === "ready") {
           otherReady = true;
           ready();
         }
         if (room) return;
-        const g = gameStateRef.current;
         if (action === "serve" && g.server === -1) command("serve");
         if (action === "restart" && g.phase === "over") command("restart");
         if (action === "pause" || action === "resume") command(action);
@@ -262,9 +294,10 @@ export async function openRoom(
         if (state.ordered || state.maxRetransmits !== 0) return failed();
         state.onopen = () => {
           if (id !== generation) return;
-          gameStateRef.current.role = room ? "guest" : "host";
+          gameStateRef.current.role = racket ? "solo" : room ? "guest" : "host";
+          gameStateRef.current.racket = racket && !room;
           resetMatch();
-          stopStream = startStream(state, disconnected, ping);
+          stopStream = startStream(state, disconnected, ping, racket, !!room);
           status("connected", code);
         };
         state.onerror = failed;

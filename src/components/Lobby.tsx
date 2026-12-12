@@ -12,6 +12,7 @@ type Props = {
   difficulty: Difficulty;
   setDifficulty: (level: Difficulty) => void;
   start: () => void;
+  pair: () => void;
   connect: (room: string | null) => void;
   switchMode: (tab: "ai" | "online") => void;
   roomCode: string;
@@ -23,7 +24,7 @@ const levels = [
   { value: "pro", label: "Pro", Icon: SignalHigh },
 ] as const;
 
-export function Lobby({ state, difficulty, setDifficulty, start, connect, switchMode, roomCode }: Props) {
+export function Lobby({ state, difficulty, setDifficulty, start, pair, connect, switchMode, roomCode }: Props) {
   const [code, setCode] = useState("");
   const [copy, setCopy] = useState<"copied" | "manual" | null>(null);
   const help = useRef<HTMLDialogElement>(null);
@@ -54,7 +55,10 @@ export function Lobby({ state, difficulty, setDifficulty, start, connect, switch
                 ))}
               </div>
             </fieldset>
-            <button className="primary" onClick={start}>Start match<ArrowRight /></button>
+            <div className="start-options">
+              <button className="primary" onClick={pair}><Smartphone />Use phone as racket</button>
+              <button className="secondary" onClick={start}>Start match with this device</button>
+            </div>
           </div>
         ) : state === "waiting" ? (
           <div className="settings waiting">

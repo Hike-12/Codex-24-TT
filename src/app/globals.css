@@ -101,6 +101,10 @@ nav button[aria-pressed="true"]::after {
   background: var(--accent);
 }
 .settings { display: grid; gap: 30px; padding: 28px }
+.start-options, .racket-form { display: grid; gap: 10px }
+.start-options .secondary { font-size: 14px }
+.racket-code { font: 700 64px/1 var(--mono); color: var(--accent) }
+.racket-form input { text-align: center; letter-spacing: .2em; border: var(--border); background: #17171a }
 fieldset { border: 0; min-width: 0 }
 legend, label { display: block; margin-bottom: 12px }
 .levels { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr) }

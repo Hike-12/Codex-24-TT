@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Crosshair, Maximize, Minimize, MousePointer2, Play, RotateCcw, Volume2, VolumeX, Wifi,
+  ArrowLeft, Copy, Crosshair, Maximize, Minimize, MousePointer2, Play, RotateCcw, Smartphone, Volume2, VolumeX, Wifi,
 } from "lucide-react";
 import { Lobby, type LobbyState } from "@/components/Lobby";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
@@ -12,7 +12,7 @@ import { setSound, unlockAudio } from "@/lib/audio";
 import { command, leaveRoom, markReady, openRoom } from "@/lib/peerManager";
 
 const Arena = dynamic(() => import("@/components/arena/Arena"), { ssr: false });
-type Screen = "menu" | "calibrate" | "match" | "recenter";
+type Screen = "menu" | "calibrate" | "match" | "recenter" | "pair";
 
 export default function Game() {
   const [screen, setScreen] = useState<Screen>("menu");
@@ -21,6 +21,9 @@ export default function Game() {
   const [difficulty, setDifficulty] = useState<Difficulty>("club");
   const [roomCode, setRoomCode] = useState("");
   const [remoteReady, setRemoteReady] = useState(false);
+  const [racket, setRacket] = useState(false);
+  const [pairError, setPairError] = useState("");
+  const [copied, setCopied] = useState(false);
   const [sound, setAudio] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const gyro = useGyroPaddle();
@@ -37,10 +40,36 @@ export default function Game() {
     leaveRoom();
     g.role = "demo";
     setRemoteReady(false);
+    setRacket(false);
     setRoomCode("");
     setLobby(tab);
     setScreen("menu");
     window.history.replaceState(null, "", "/");
+  }
+
+  function pair() {
+    unlockAudio();
+    setRacket(true);
+    setPairError("");
+    setCopied(false);
+    setRoomCode("");
+    setRemoteReady(false);
+    setScreen("pair");
+    void openRoom(null, (status, code) => {
+      if (status === "waiting") setRoomCode(code ?? "");
+      if (status === "connected") {
+        g.difficulty = difficulty;
+        setPhase("ready");
+        setScreen("match");
+      }
+      if (status === "failed" || status === "closed") {
+        g.role = "demo";
+        setRoomCode("");
+        setPairError(status === "closed" ? "Phone disconnected." : "Couldn’t connect the phone.");
+        setScreen("pair");
+      }
+    }, () => {}, () => setRemoteReady(true), "racket");
+    g.role = "demo";
   }
 
   const connect = useCallback((room: string | null) => {
@@ -106,16 +135,16 @@ export default function Game() {
       }
       if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
-        if (g.phase === "ready" && g.server === 1 && (!online || remoteReady)) command("serve");
-        else if (g.phase === "rally") armSmash();
+        if (g.phase === "ready" && g.server === 1 && (!(online || racket) || remoteReady)) command("serve");
+        else if (g.phase === "rally" && !racket) armSmash();
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [screen, g, online, remoteReady]);
+  }, [screen, g, online, racket, remoteReady]);
 
   function aim(event: React.PointerEvent) {
-    if (gyro.active.current || g.phase === "paused" || screen !== "match") return;
+    if (racket || gyro.active.current || g.phase === "paused" || screen !== "match") return;
     const { width, height } = event.currentTarget.getBoundingClientRect();
     const reach = Math.min(width * 0.47, height * 0.55);
     g.playerPaddle.target = clamp((event.clientX - width / 2) / reach * 0.8, -0.83, 0.83);
@@ -124,17 +153,19 @@ export default function Game() {
 
   const opponent = online ? "Opponent" : difficulty + " bot";
   const exit = () => back(online ? "online" : "ai");
-  const ready = !online || remoteReady;
+  const ready = !(online || racket) || remoteReady;
+  const controllerPath = "/racket";
+  const controllerUrl = roomCode && racket ? location.origin + controllerPath + "?code=" + roomCode : "";
   return (
     <main data-screen={screen} data-phase={menu ? "demo" : phase}>
       <div className="playfield" aria-label="Table tennis arena" onPointerMove={aim}
         onPointerDown={event => {
-          if (screen !== "match") return;
+          if (screen !== "match" || racket) return;
           unlockAudio();
           if (event.pointerType !== "mouse") event.currentTarget.setPointerCapture(event.pointerId);
           if (g.phase === "rally") armSmash();
         }}>
-        <Arena onPhase={syncPhase} demo={menu} />
+        <Arena onPhase={syncPhase} demo={menu || screen === "pair"} />
       </div>
       {menu ? <>
         <div className="tools">
@@ -148,7 +179,7 @@ export default function Game() {
           }}>{fullscreen ? <Minimize /> : <Maximize />}</button>
         </div>
         <Lobby state={lobby} difficulty={difficulty} setDifficulty={setDifficulty} roomCode={roomCode}
-          connect={connect} switchMode={back} start={() => {
+          connect={connect} pair={pair} switchMode={back} start={() => {
             unlockAudio();
             g.role = "solo";
             g.difficulty = difficulty;
@@ -162,12 +193,13 @@ export default function Game() {
             <b aria-label="You">{g.localScore}</b><span>:</span><b aria-label={opponent}>{g.awayScore}</b>
           </div>
           <div className="telemetry">{online ? <><Wifi />1V1 <span ref={ping}>{rtt.current === null ? "..." : rtt.current + " ms"}</span></>
-            : <>VS AI / {difficulty}</>}</div>
+            : racket ? <><Smartphone />{remoteReady ? "Phone ready" : "Calibrate on phone"} / {difficulty}</>
+              : <>VS AI / {difficulty}</>}</div>
         </div>
-        {phase !== "over" && phase !== "paused" &&
+        {!racket && phase !== "over" && phase !== "paused" &&
           <button className="recenter" onClick={() => { command("pause"); setScreen("recenter"); }}><Crosshair />Recenter</button>}
         {phase === "ready" && <div className="serve-area">
-          {!ready ? <p>Waiting for opponent</p> : g.server === 1 ?
+          {!ready ? <p>{racket ? "Tap Calibrate on your phone" : "Waiting for opponent"}</p> : g.server === 1 ?
             <button className="primary" onClick={() => { unlockAudio(); command("serve"); }}><Play fill="currentColor" />Serve</button> :
             <p>Opponent to serve</p>}
         </div>}
@@ -180,7 +212,29 @@ export default function Game() {
             <button className="text-button" onClick={exit}><ArrowLeft />Main menu</button>
           </section>
         </div>}
-      </> : <div className="overlay">
+      </> : screen === "pair" ? <div className="overlay">
+        <section className="card prompt">
+          <Smartphone className="reticle" />
+          <h2>Pair your phone</h2>
+          {pairError ? <>
+            <p role="alert">{pairError}</p>
+            <button className="primary" onClick={pair}>Pair again</button>
+          </> : controllerUrl ? <>
+            <p>On your phone, open <strong>{location.host + controllerPath}</strong> and enter this code.</p>
+            <output className="racket-code" aria-label="Pairing code">{roomCode}</output>
+            <button className="secondary" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(controllerUrl);
+                setCopied(true);
+              } catch {
+                setCopied(false);
+              }
+            }}><Copy />{copied ? "Link copied" : "Copy phone link"}</button>
+            <p role="status">Waiting for your phone</p>
+          </> : <p role="status">Creating pairing code</p>}
+          <button className="text-button" onClick={exit}><ArrowLeft />Main menu</button>
+        </section>
+      </div> : <div className="overlay">
         <section className="card prompt">
           <Crosshair className="reticle" strokeWidth={1.15} />
           <h2>{screen === "calibrate" ? "Set your neutral position" : "Recenter your paddle"}</h2>

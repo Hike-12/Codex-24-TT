@@ -147,7 +147,8 @@ function simulateBall(g: Game, dt: number) {
     const hitX = x + (b.x - x) * t;
     const hitY = y + (b.y - y) * t;
     const paddleX = p.x - p.vx * dt * (1 - t);
-    if (Math.abs(hitX - paddleX) <= 0.215 && Math.abs(hitY - p.y) <= 0.255) {
+    const swung = side < 0 || !g.racket || p.smash > 0;
+    if (swung && Math.abs(hitX - paddleX) <= 0.215 && Math.abs(hitY - p.y) <= 0.255) {
       b.x = hitX;
       b.y = hitY;
       b.z = side * paddleZ;

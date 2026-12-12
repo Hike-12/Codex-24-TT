@@ -24,7 +24,7 @@ export type Paddle = ReturnType<typeof paddle>;
 function match() {
   return {
     phase: "ready" as Phase, resume: "ready" as Phase,
-    role: "solo" as Role, difficulty: "club" as Difficulty,
+    role: "solo" as Role, difficulty: "club" as Difficulty, racket: false,
     time: 0, accumulator: 0, delay: 0, localScore: 0, awayScore: 0,
     server: 1 as Side, winner: 1 as Side, lastHit: 1 as Side,
     serveBounce: false, netCord: false, landed: false, rally: 0,
@@ -41,8 +41,8 @@ export const gameStateRef = { current: match() };
 
 export function resetMatch() {
   const g = gameStateRef.current;
-  const { role, difficulty, effect } = g;
-  Object.assign(g, match(), { role, difficulty, effect });
+  const { role, difficulty, effect, racket } = g;
+  Object.assign(g, match(), { role, difficulty, effect, racket });
   if (role === "guest") g.server = -1;
 }
 
