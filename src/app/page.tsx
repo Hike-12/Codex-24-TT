@@ -218,6 +218,12 @@ export default function Game() {
         onPointerDown={event => {
           if (screen !== "match" || racket || !event.isPrimary || event.button !== 0 || !ready) return;
           unlockAudio();
+          if (gyro.mode === "gyro") {
+            const now = performance.now();
+            gyro.controls.press(now);
+            gyro.controls.tap(now);
+            return;
+          }
           const gain = gyro.sensitivity / 100;
           const roll = clamp((event.clientX / window.innerWidth * 2 - 1) * gain, -1, 1);
           const tilt = clamp((1 - 2 * event.clientY / window.innerHeight) * gain, -1, 1);

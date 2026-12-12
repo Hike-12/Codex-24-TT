@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Stroke } from "@/lib/gameRef";
+import type { ShotInput } from "@/lib/gameRef";
+import { racketControls } from "@/lib/racket";
 import { calibrateGrip, peakWindowMs, readMotion, sensitivityRange, swingDetector, wristHistory } from "@/lib/swing";
 import { playStroke } from "@/lib/peerManager";
 
@@ -7,7 +8,8 @@ type PermissionAPI = { requestPermission?: () => Promise<PermissionState> };
 type Mode = "pointer" | "calibrating" | "gyro" | "unavailable";
 const sensitivityKey = "spin-sensitivity";
 
-export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
+export function useGyroPaddle(onSwing: (input: ShotInput) => void = playStroke) {
+  const [controls] = useState(() => racketControls(onSwing));
   const [mode, setMode] = useState<Mode>("pointer");
   const [sensitivity, setSensitivity] = useState(100);
   // The calibrated listener stays mounted while the player adjusts the slider.
@@ -49,10 +51,11 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
 
   const disable = useCallback(() => {
     request.current++;
+    controls.reset();
     cleanup.current();
     active.current = false;
     setMode("pointer");
-  }, []);
+  }, [controls]);
 
   useEffect(() => () => {
     request.current++;
@@ -79,7 +82,7 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       if (!motion || rate === "denied") return setMode("unavailable");
 
       let grip: ReturnType<typeof calibrateGrip> | undefined;
-      let detector = swingDetector(onSwing);
+      let detector = swingDetector(controls.motion);
       let wrist = wristHistory();
       let timer = 0;
       let lastPose: DeviceOrientationEvent | undefined;
@@ -102,7 +105,8 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
         // A stationary phone may report its final angle just before the tap.
         // Reuse it and accept the next few sensor frames as the grip settles.
         window.clearTimeout(timer);
-        detector = swingDetector(onSwing);
+        controls.reset();
+        detector = swingDetector(controls.motion);
         wrist = wristHistory();
         settleUntil = performance.now() + 50;
         if (lastPose) orient(lastPose);
@@ -141,5 +145,5 @@ export function useGyroPaddle(onSwing: (shot: Stroke) => void = playStroke) {
       if (id === request.current) setMode("unavailable");
     }
   }
-  return { mode, active, calibrate, disable, sensitivity, changeSensitivity };
+  return { mode, active, calibrate, disable, sensitivity, changeSensitivity, controls };
 }

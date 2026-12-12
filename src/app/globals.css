@@ -184,7 +184,8 @@ nav button[aria-pressed="true"]::after {
   .controller:has(.swing) { touch-action: none }
 }
 .secondary.touch-pad {
-  min-height: clamp(88px, 100dvh - 548px, 240px);
+  min-height: clamp(94px, 100dvh - 584px, 222px);
+  gap: 5px;
   touch-action: none;
   flex-direction: column;
   border: 1px dashed #80a6ff;
@@ -193,6 +194,7 @@ nav button[aria-pressed="true"]::after {
   font-size: 14px;
 }
 .touch-pad span { font-size: 22px; font-weight: 750; letter-spacing: -.6px }
+.touch-pad small { color: var(--muted); font-size: 13px }
 .racket-actions { display: flex; justify-content: center; gap: 8px }
 .racket-form input { text-align: center; letter-spacing: .2em; border: var(--border); background: #f8fafc }
 fieldset { border: 0; min-width: 0 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUp, ArrowUpLeft, ArrowUpRight, Radio, Smartphone } from "lucide-react";
+import { boostDrive } from "@/lib/flight";
 import { gameStateRef, halfLength, halfWidth, serviceLine, type ShotName, type Stroke } from "@/lib/gameRef";
 import { examples, traceStroke } from "@/lib/practice";
 
@@ -8,7 +9,7 @@ const guides = {
   Topspin: { start: 42, end: -24, tip: "Brush up and forward with the top of the phone tipped away. The ball dips sooner." },
   Slice: { start: -44, end: 18, tip: "Start high and cut down gently. Backspin slows the ball and keeps the bounce low." },
   Lob: { start: 48, end: -46, tip: "Lift steeply and tip the top of the phone toward you for a high, deep arc." },
-  Smash: { start: -24, end: 2, tip: "Snap forward fast with a firm wrist. Too much power can send the ball long." },
+  Smash: { start: -24, end: 2, tip: "Swing level, then tap before contact. Each smash uses one full bar." },
 };
 const lanes = [
   { name: "Left", side: -1, Icon: ArrowUpLeft },
@@ -120,7 +121,13 @@ export function MotionPanel({ paired, pair, speed }: Props) {
   useEffect(() => {
     if (!paired) return;
     const g = gameStateRef.current;
-    g.onPractice = stroke => setAttempt(prev => ({ stroke, live: true, id: prev.id + 1 }));
+    g.onPractice = input => {
+      if (input === "tap") return;
+      setAttempt(prev => {
+        const stroke = "boost" in input ? boostDrive(prev.stroke, input.boost) : input;
+        return stroke === prev.stroke ? prev : { stroke, live: true, id: prev.id + 1 };
+      });
+    };
     return () => { g.onPractice = undefined; };
   }, [paired]);
 

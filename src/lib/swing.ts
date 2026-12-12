@@ -2,7 +2,7 @@ import { clamp, type Stroke } from "./gameRef";
 
 export type MotionSample = {
   pitchRate: number; turnRate: number; bankRate: number;
-  lateral: number; vertical: number; force: number;
+  lateral: number; vertical: number; forward: number; force: number;
   tilt: number; roll: number;
 };
 
@@ -34,6 +34,7 @@ export function readMotion(event: DeviceMotionEvent, pitch: number, bank: number
     turnRate: -up(wx, wy, wz) * gain,
     bankRate: (st * across + ct * forward) * gain,
     lateral: (ct * (c * x + s * z) - st * (cp * y - sp * (c * z - s * x))) * sign * gain,
+    forward: (st * (c * x + s * z) + ct * (cp * y - sp * (c * z - s * x))) * sign * gain,
     vertical: up(x, y, z) * sign * gain,
     force: Math.hypot(x, y, z) * gain,
     // Scale intentional aim after the neutral grip deadzone.
@@ -139,21 +140,37 @@ export function strokeFromPeak(peak: MotionSample, push: MotionSample, sweep = 0
 
 export const peakWindowMs = 35;
 
-export function swingDetector(emit: (shot: Stroke) => void) {
+function alignedPush(a: MotionSample, b: MotionSample) {
+  return a.force >= 4 && b.force >= 4 &&
+    a.forward * b.forward + a.lateral * b.lateral + a.vertical * b.vertical > 0.5 * a.force * b.force;
+}
+
+function sameStroke(a: MotionSample, b: MotionSample) {
+  const u = angularSpeed(a), v = angularSpeed(b);
+  return alignedPush(a, b) || (u >= 65 && v >= 65 &&
+    a.pitchRate * b.pitchRate + a.turnRate * b.turnRate + a.bankRate * b.bankRate > 0.5 * u * v);
+}
+
+export function swingDetector(emit: (shot: Stroke, at: number, deliberate: boolean) => void) {
   let armed = true, lastSwing = -Infinity;
   let previousAt = -Infinity, previousLateral = 0, minimum = Infinity;
+  let previous: MotionSample | undefined;
   let pending: {
     first: MotionSample; fastest: MotionSample; push: MotionSample; speed: number;
-    lateral: number; samples: number;
+    lateral: number; samples: number; deliberate: boolean;
+    vertical: number; forceSum: number;
   } | undefined;
 
   function flush() {
     if (!pending) return;
-    const { first, fastest, push, lateral, samples } = pending;
+    const { first, fastest, push, lateral, samples, deliberate, vertical, forceSum } = pending;
     pending = undefined;
     // One isolated accelerometer spike is not evidence of a sideways sweep.
     const sweep = samples >= 2 ? lateral / samples / 17 : 0;
-    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, push, sweep));
+    // Peak force determines pace. Use the path through the capture window
+    // for lift so one noisy frame at peak force can't turn a drive into a lob.
+    const path = forceSum ? { ...push, vertical: vertical / forceSum * push.force } : push;
+    emit(strokeFromPeak({ ...fastest, roll: first.roll, tilt: first.tilt }, path, sweep), lastSwing, deliberate);
   }
 
   function sample(motion: MotionSample, now: number) {
@@ -165,6 +182,7 @@ export function swingDetector(emit: (shot: Stroke) => void) {
     if (pending) {
       // A fast reversal is braking, not a new direction for this stroke.
       const { first } = pending;
+      if (elapsed >= 5 && sameStroke(first, motion)) pending.deliberate = true;
       if (speed > pending.speed &&
           first.pitchRate * motion.pitchRate + first.turnRate * motion.turnRate + first.bankRate * motion.bankRate >= 0) {
         pending.fastest = motion;
@@ -174,24 +192,35 @@ export function swingDetector(emit: (shot: Stroke) => void) {
         pending.lateral += lateral;
         pending.samples++;
       }
-      if (force > pending.push.force && (Math.abs(pending.push.vertical) < 3 ||
-          motion.vertical * pending.push.vertical >= 0)) pending.push = motion;
+      if (force >= 4 && (pending.push.force < 4 || alignedPush(pending.push, motion))) {
+        pending.vertical += motion.vertical;
+        pending.forceSum += force;
+        if (force > pending.push.force) pending.push = motion;
+      }
       return false;
     }
     if (speed < 50 && force < 2.5) armed = true;
     // Recover even without a quiet sample. For sustained readings require
     // a fresh rise so a single long follow-through doesn't auto-repeat.
-    const strength = Math.max(speed / 120, force / 8.5);
-    const sparse = now - previousAt > 80;
+    const gap = now - previousAt;
+    const sparse = gap > 80;
     // A 30 Hz device may only deliver one sample after the trigger.
     // Count a consistent lead-in without extending the capture window.
-    const lead = now - previousAt <= 40 && previousLateral * lateral > 0 ? previousLateral : 0;
+    const lead = gap <= 40 && previousLateral * lateral > 0 ? previousLateral : 0;
+    const deliberate = !!previous && gap >= 5 && gap <= 40 && sameStroke(previous, motion);
+    // A 30 Hz phone can straddle the peak. Accept two aligned near-peak
+    // pushes one frame apart without lowering the single-sample threshold.
+    const sustained = gap >= 25 && gap <= 40 && previous && previous.force >= 7.5 &&
+      force >= 7.5 && alignedPush(previous, motion);
+    const strength = Math.max(speed / 120, force / 8.5, sustained ? 1 : 0);
+    previous = motion;
     previousLateral = lateral;
     previousAt = now;
     minimum = elapsed < 300 ? strength : Math.min(minimum, strength);
     if (elapsed >= 320 && (sparse || minimum < 1 || strength >= minimum + 0.35)) armed = true;
     if (!armed || elapsed < 300 || strength < 1) return false;
-    pending = { first: motion, fastest: motion, push: motion, speed,
+    pending = { first: motion, fastest: motion, push: motion, speed, deliberate,
+      vertical: force >= 4 ? motion.vertical : 0, forceSum: force >= 4 ? force : 0,
       lateral: lateral + lead, samples: lead ? 2 : lateral ? 1 : 0 };
     armed = false;
     minimum = strength;

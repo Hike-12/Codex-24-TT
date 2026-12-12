@@ -1,6 +1,6 @@
-import { clamp, fullStamina, halfLength, smashCost, type Call, type Game, type Player, type Side, type Sound, type Stroke } from "./gameRef";
+import { clamp, fullStamina, halfLength, smashCost, type Call, type Game, type Player, type ShotInput, type Side, type Sound, type Stroke } from "./gameRef";
 import { botLevels, botRunSpeed, botServe, planReturn } from "./aiBot";
-import { fly, hitBall, intercept, shotShape, step } from "./flight";
+import { boostDrive, fly, hitBall, intercept, shotShape, step } from "./flight";
 
 const serviceSide = (g: Game): Side => (g.localScore + g.awayScore) % 2 ? -1 : 1;
 const opposite = (s: Side): Side => s === 1 ? -1 : 1;
@@ -90,7 +90,18 @@ function point(g: Game, winner: Side, call: Call = "") {
   }
 }
 
-export function strike(g: Game, side: Side, shot: Stroke) {
+export function strike(g: Game, side: Side, shot: ShotInput) {
+  if (shot === "tap") {
+    if (g.phase === "ready" && g.server === side) launch(g, side, { hand: 1, power: 0.5, roll: 0, tilt: 0 }, 0);
+    return;
+  }
+  if ("boost" in shot) {
+    const pending = g.pending;
+    if (g.phase === "rally" && g.lastHit !== side && pending && pending !== "miss") {
+      g.pending = { ...boostDrive(pending, shot.boost), timing: pending.timing };
+    }
+    return;
+  }
   if (g.phase === "ready" && g.server === side) {
     launch(g, side, shot, 0);
   } else if (g.phase === "rally" && g.lastHit !== side && !g.pending) {

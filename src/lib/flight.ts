@@ -22,6 +22,14 @@ export function shotShape({ power, tilt, lift = 0 }: Stroke) {
   return { lob, cut, brush, name };
 }
 
+// Only boost the drive already in flight towards contact. Never replace its
+// direction, spin, or timing with values from the follow-up tap.
+export function boostDrive(shot: Stroke, id: number): Stroke {
+  if (shot.motionId !== id || shotShape(shot).name !== "Drive") return shot;
+  const effort = clamp((shot.power - 0.35) / 0.41, 0, 1);
+  return { ...shot, power: 0.8 + 0.15 * effort ** 1.6, motionId: undefined };
+}
+
 export function hitBall(b: Ball, side: Side, shot: Stroke, timing: number, serving: boolean, speedFactor = 1) {
   const { power, hand, tilt, roll, across = 0, lift = 0 } = shot;
   const lane = b.x * side;

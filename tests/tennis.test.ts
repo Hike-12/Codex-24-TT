@@ -2,12 +2,13 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { planReturn } from "../src/lib/aiBot";
 import { fly, hitBall, intercept, shotShape, step } from "../src/lib/flight";
-import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type Side, type Stroke } from "../src/lib/gameRef";
+import { gameStateRef, halfLength, halfWidth, radius, resetMatch, serviceLine, type ShotInput, type Side, type Stroke } from "../src/lib/gameRef";
 import { advance, canSwing, startCountdown, strike, swingGuide, tempo } from "../src/lib/physics";
 import { examples, traceStroke } from "../src/lib/practice";
+import { racketControls } from "../src/lib/racket";
 import { calibrateGrip, readMotion, strokeFromPeak, swingDetector, wristAngle, wristHistory } from "../src/lib/swing";
 
-const motion = { pitchRate: 0, turnRate: 0, bankRate: 0, force: 0, vertical: 0, lateral: 0, roll: 0, tilt: 0 };
+const motion = { pitchRate: 0, turnRate: 0, bankRate: 0, force: 0, vertical: 0, lateral: 0, forward: 0, roll: 0, tilt: 0 };
 const neutral: Stroke = { hand: 1, power: 0.55, tilt: 0, roll: 0 };
 function shot(input: Partial<Stroke>, side: Side = 1, timing = 0.075, lane = 0) {
   const b = { x: lane * side, y: 1, z: side * 11.5, vx: 0, vy: 0, vz: 0, hot: false, spin: 0, slice: 0, tape: false };
@@ -677,6 +678,170 @@ test("the Elite bot spends its own charges and ordinary spin shots replenish the
     assert.equal(g.ball.hot, false);
   }
   assert.equal(g.playerPaddle.stamina, 4);
+});
+
+test("taps serve once, never return the ball, and a hard phone swing alone stays a drive", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  resetMatch();
+  const pad = racketControls(input => strike(g, 1, input));
+  pad.press(1);
+  pad.tap(1);
+  assert.equal(g.shotName, "Serve");
+  assert.equal(g.ball.hot, false);
+  atContact(1);
+  for (let t = 100; t < 1000; t += 50) {
+    pad.press(t);
+    pad.tap(t);
+    pad.motion(examples.Smash, t + 8, true);
+  }
+  assert.equal(g.pending, null);
+  assert.equal(g.playerPaddle.stamina, 4);
+  pad.motion({ ...neutral, power: 1 }, 1200, true);
+  advance(g, step);
+  assert.equal(g.shotName, "Drive");
+  assert.equal(g.ball.hot, false);
+  assert.equal(g.playerPaddle.stamina, 4);
+  pad.press(1250);
+  pad.tap(1250);
+  assert.equal(g.shotName, "Drive");
+  atContact(1);
+  pad.press(1290);
+  pad.tap(1290);
+  assert.equal(g.pending, null);
+});
+
+test("a single tap upgrades the matching pending drive without overwriting timing or aim", () => {
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const side of [1, -1] as const) {
+    resetMatch();
+    atContact(side);
+    const pad = racketControls(input => strike(g, side, input));
+    const input: Stroke = { ...neutral, hand: -1, roll: -0.24, across: -0.3, tilt: 0.07, lift: 0.02 };
+    g.eta = 0.14;
+    pad.motion(input, 1000, true);
+    const pending = g.pending;
+    assert.ok(pending && pending !== "miss" && pending.motionId);
+    strike(g, side, { boost: pending.motionId + 1 });
+    strike(g, side === 1 ? -1 : 1, { boost: pending.motionId });
+    assert.deepEqual(g.pending, pending);
+    g.eta = 0;
+    pad.press(1090);
+    pad.tap(1090);
+    pad.press(1100);
+    pad.tap(1100);
+    const current = g.pending;
+    assert.ok(current.power >= 0.8);
+    assert.deepEqual(current, { ...input, power: current.power, timing: 0.14, motionId: undefined });
+    advance(g, step);
+    assert.equal(g.shotName, "Smash");
+    assert.equal(g.ball.hot, true);
+    assert.ok(g.ball.vx * side < 0);
+    assert.equal((side === 1 ? g.playerPaddle : g.opponentPaddle).stamina, 2);
+  }
+});
+
+test("a tap during peak capture works, but expired, reversed, weak and reset combos cannot smash", () => {
+  const inputs: ShotInput[] = [];
+  const pad = racketControls(input => inputs.push(input));
+  const tap = (t: number) => { pad.press(t); pad.tap(t); };
+  const boosts = () => inputs.filter(input => input !== "tap" && "boost" in input);
+  tap(25);
+  pad.motion(neutral, 0, true);
+  tap(32);
+  assert.deepEqual(boosts(), [{ boost: 1 }]);
+  tap(400);
+  pad.motion(neutral, 550, true);
+  tap(980);
+  pad.motion(neutral, 1100, false);
+  tap(1140);
+  pad.motion({ ...neutral, power: 0.22 }, 1550, true);
+  tap(1600);
+  pad.motion(neutral, 1980, true);
+  pad.reset();
+  tap(2050);
+  assert.equal(boosts().length, 1);
+  for (const [i, shot] of [examples.Lob, examples.Topspin, examples.Slice].entries()) {
+    pad.motion(shot, 2500 + 500 * i, true);
+    tap(2600 + 500 * i);
+  }
+  assert.equal(boosts().length, 1);
+});
+
+test("touch fallback needs a real swipe and a separate tap, even with high sensitivity", () => {
+  const inputs: ShotInput[] = [];
+  const pad = racketControls(input => inputs.push(input));
+  for (const [start, x] of [[0, 2], [100, 35], [500, -85]] as const) {
+    pad.press(start);
+    pad.swipe(x, 0, 65, 1.5, start + 65);
+    pad.press(start + 80);
+    pad.tap(start + 90);
+  }
+  assert.deepEqual(inputs.filter(input => input !== "tap" && "boost" in input), [{ boost: 1 }]);
+  const swipe = inputs[4]!;
+  assert.ok(swipe !== "tap" && "power" in swipe && swipe.power < 0.8 && swipe.roll < 0);
+});
+
+test("a coherent arm movement or wrist flick can charge a smash, a single spike or reversal cannot", () => {
+  for (const axis of ["forward", "turnRate"] as const) for (const [time, factor] of [[16, 1], [33, 0.75], [16, -1], [35, 0]] as const) {
+    const g = gameStateRef.current;
+    g.role = "host";
+    resetMatch();
+    atContact(1);
+    const pad = racketControls(input => strike(g, 1, input));
+    const detector = swingDetector(pad.motion);
+    const peak = axis === "forward" ? { ...motion, forward: 13, force: 13 } : { ...motion, turnRate: -310 };
+    detector.sample(peak, 0);
+    detector.sample({ ...peak, [axis]: peak[axis] * factor, force: peak.force * Math.abs(factor) }, time);
+    detector.flush();
+    pad.press(75);
+    pad.tap(75);
+    advance(g, step);
+    assert.equal(g.shotName, factor > 0 ? "Smash" : "Drive");
+  }
+});
+
+test("sparse phones can straddle the peak of a drive without admitting taps or a second swing", () => {
+  for (const [gap, sign, expected] of [[33, 1, 1], [16, 1, 0], [33, -1, 0], [70, 1, 0]] as const) {
+    const shots: Stroke[] = [];
+    const detector = swingDetector(shot => shots.push(shot));
+    for (let i = 0; i < 25; i++) {
+      detector.sample({ ...motion, force: 8.2, forward: 8.2 * (i % 2 ? sign : 1) }, gap * i);
+    }
+    detector.flush();
+    assert.equal(shots.length, expected);
+  }
+});
+
+test("noisy versions of the same motion keep their shot shape and direction at 30, 60 and 120 Hz", () => {
+  const paths = [
+    ["Drive", 0, 0, -10], ["Drive", -10, 0, -5], ["Drive", 10, 0, -5],
+    ["Topspin", 0, 6, -9], ["Slice", 0, -10, -6], ["Lob", 0, 13, -4], ["Smash", 0, 0, -13],
+  ] as const;
+  const g = gameStateRef.current;
+  g.role = "host";
+  for (const hz of [30, 60, 120]) for (const [name, x, y, z] of paths) {
+    for (let offset = 0; offset < 12; offset++) {
+      resetMatch();
+      atContact(1);
+      g.eta = 0.075;
+      const pad = racketControls(input => strike(g, 1, input));
+      const detector = swingDetector(pad.motion);
+      const dt = 1000 / hz;
+      for (let t = dt * offset / 12; t < 150; t += dt) {
+        const f = Math.exp(-0.5 * ((t - 68) / 30) ** 2);
+        const acceleration = { x: x * f + 0.7 * Math.sin(t), y: y * f + 0.7 * Math.cos(t), z: z * f + 0.7 * Math.sin(2 * t) };
+        detector.sample(readMotion({ acceleration } as DeviceMotionEvent, Math.PI / 2, 0, 0, 0)!, t);
+      }
+      detector.flush();
+      if (name === "Smash") { pad.press(152); pad.tap(152); }
+      g.eta = 0;
+      advance(g, step);
+      assert.equal(g.shotName, name, name + " at " + hz + " Hz, offset " + offset);
+      assert.ok(x ? g.ball.vx * x > 0 : Math.abs(g.ball.vx) < 0.01);
+    }
+  }
 });
 
 test("a tiebreak continues at 7 to 6 until the lead reaches two", () => {

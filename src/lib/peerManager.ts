@@ -1,7 +1,8 @@
 import type { DataConnection, Peer } from "peerjs";
-import { calls, clamp, fullStamina, gameStateRef, resetMatch, shotNames, type Phase, type Side, type Sound, type Stroke } from "./gameRef";
+import { calls, clamp, fullStamina, gameStateRef, resetMatch, shotNames, type Phase, type ShotInput, type Side, type Sound, type Stroke } from "./gameRef";
 import { impact, startCountdown, strike } from "./physics";
 import { peakWindowMs } from "./swing";
+import { maxDrivePower } from "./racket";
 
 const interval = 1000 / 45;
 const phases: Phase[] = ["ready", "rally", "point", "over", "paused", "waiting", "countdown"];
@@ -31,7 +32,7 @@ type Session = {
 
 const sessions: Record<Mode, Session> = { match: { ready: false }, racket: { ready: false } };
 
-function send(mode: Mode, message: string | number | Stroke | { stamina: number }) {
+function send(mode: Mode, message: string | number | ShotInput | { stamina: number }) {
   const { control } = sessions[mode];
   if (control?.open) control.send(message);
 }
@@ -61,9 +62,9 @@ export function inputDelay(localMotion: boolean) {
   return ((phone.motion ? peakWindowMs : 0) + Math.min(80, (phone.rtt ?? 0) / 2)) / 1000;
 }
 
-export const tapShot: Stroke = { hand: 1, power: 0.9, roll: 0, tilt: 0 };
+const keyboardSmash: Stroke = { hand: 1, power: 0.9, roll: 0, tilt: 0 };
 
-export function swingRacket(shot: Stroke) {
+export function swingRacket(shot: ShotInput) {
   send("racket", shot);
 }
 
@@ -75,7 +76,7 @@ export function updateRacketStamina(stamina: number) {
   send("racket", { stamina });
 }
 
-export function playStroke(shot: Stroke = tapShot) {
+export function playStroke(shot: ShotInput = keyboardSmash) {
   const g = gameStateRef.current;
   if (g.role === "demo") return g.onPractice?.(shot);
   if ((g.phase !== "ready" && g.phase !== "rally") ||
@@ -84,11 +85,20 @@ export function playStroke(shot: Stroke = tapShot) {
   else strike(g, 1, shot);
 }
 
-function readStroke(action: unknown): Stroke | null {
+function validId(id: unknown): id is number {
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+}
+
+function readStroke(action: unknown, racket: boolean): ShotInput | null {
+  if (action === "tap") return action;
   if (!action || typeof action !== "object") return null;
-  const { hand, power, roll, tilt, across = 0, lift = 0 } = action as Stroke;
+  if ("boost" in action) return validId(action.boost) ? { boost: action.boost } : null;
+  const { hand, power, roll, tilt, across = 0, lift = 0, motionId } = action as Stroke;
   if ((hand !== 1 && hand !== -1) || ![power, roll, tilt, across, lift].every(Number.isFinite)) return null;
-  return { hand, power: clamp(power, 0, 1), roll: clamp(roll, -1, 1), tilt: clamp(tilt, -1, 1),
+  // A cached phone client used to send the same 90% power stroke for every tap.
+  if (racket && power === 0.9 && !roll && !tilt && !across && !lift) return "tap";
+  return { hand, power: clamp(power, 0, racket || validId(motionId) ? maxDrivePower : 1),
+    ...(validId(motionId) && { motionId }), roll: clamp(roll, -1, 1), tilt: clamp(tilt, -1, 1),
     across: clamp(across, -1, 1), lift: clamp(lift, -1, 1) };
 }
 
@@ -102,7 +112,7 @@ function notifyHit(side: Side, speed: number) {
 
 export function command(action: Command) {
   const g = gameStateRef.current;
-  if (action === "serve") return playStroke({ ...tapShot, power: 0.5 });
+  if (action === "serve") return playStroke("tap");
   if (g.role === "guest") {
     send("match", action);
     return;
@@ -410,7 +420,7 @@ export async function openRoom(
           if (session.ready && session.stopStream && !g.phoneStandby && g.role !== "demo") command("pause");
           return;
         }
-        const shot = readStroke(action);
+        const shot = readStroke(action, racket);
         if (shot && session.ready && session.stopStream) {
           if (!racket) strike(g, -1, shot);
           else if (!g.phoneStandby) playStroke(shot);

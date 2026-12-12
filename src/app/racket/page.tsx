@@ -5,14 +5,14 @@ import { Crosshair, Pause, Smartphone } from "lucide-react";
 import { SensitivityControl } from "@/components/SensitivityControl";
 import { StaminaBar } from "@/components/StaminaBar";
 import { useGyroPaddle } from "@/hooks/useGyroPaddle";
-import { clamp, fullStamina } from "@/lib/gameRef";
-import { leaveRoom, markReady, openRoom, pauseFromRacket, swingRacket, tapShot } from "@/lib/peerManager";
+import { fullStamina, smashCost } from "@/lib/gameRef";
+import { leaveRoom, markReady, openRoom, pauseFromRacket, swingRacket } from "@/lib/peerManager";
 
 export default function Racket() {
   const [code, setCode] = useState("");
   const [stamina, setStamina] = useState(fullStamina);
   const [status, setStatus] = useState<"idle" | "joining" | "connected" | "failed" | "closed">("idle");
-  const { mode, calibrate, disable, sensitivity, changeSensitivity } = useGyroPaddle(swingRacket);
+  const { mode, calibrate, disable, sensitivity, changeSensitivity, controls } = useGyroPaddle(swingRacket);
   const drag = useRef<{ x: number; y: number; time: number } | null>(null);
   const touch = mode === "unavailable";
   const ready = status === "connected" && (mode === "gyro" || touch);
@@ -67,21 +67,20 @@ export default function Racket() {
     <main className="overlay controller" onPointerDown={event => {
       if (!ready || !event.isPrimary || event.button !== 0) return;
       if ((event.target as Element).closest("button:not(.swing), .sensitivity")) return;
-      drag.current = { x: event.clientX, y: event.clientY, time: performance.now() };
+      const time = performance.now();
+      controls.press(time);
+      // A motion player can commit on finger-down. Only the swipe fallback
+      // needs to wait for finger-up to distinguish movement from a tap.
+      if (!touch) return controls.tap(time);
+      drag.current = { x: event.clientX, y: event.clientY, time };
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
       const start = drag.current;
       if (!start || !ready || !event.isPrimary) return;
       drag.current = null;
       const x = event.clientX - start.x, y = start.y - event.clientY;
-      const distance = Math.hypot(x, y);
-      const gain = sensitivity / 100;
-      swingRacket(distance < 10 ? tapShot : {
-        hand: x < 0 ? -1 : 1,
-        power: clamp(distance * gain / Math.max(90, (performance.now() - start.time) * 1.3), 0.15, 1),
-        roll: clamp(x * gain / 200, -1, 1), tilt: 0,
-        across: x / distance * 0.42 * gain, lift: clamp(y * gain / 180, -1, 1),
-      });
+      const now = performance.now();
+      controls.swipe(x, y, now - start.time, sensitivity / 100, now);
     }}>
       <section className="card prompt">
         <Smartphone className="reticle" />
@@ -91,16 +90,27 @@ export default function Racket() {
             touch ? "Swipe left or right to aim, up for a lob or down for a low shot." :
             "Hold your phone still in your starting position."}</p>
           {ready && <button className="secondary swing touch-pad"
-            onClick={event => { if (!event.detail) swingRacket(tapShot); }}>
+            onClick={event => {
+              if (event.detail) return;
+              const now = performance.now();
+              controls.press(now);
+              controls.tap(now);
+            }}>
             <span>{touch ? "Swipe to swing" : "Racket ready"}</span>
-            Tap to serve or smash</button>}
+            {stamina < smashCost ? (stamina ? "One more return to recharge" : "Two returns to recharge") :
+              touch ? "Swipe sideways, then tap to smash" : "Swing level, then tap to smash"}
+            <small>Tap to serve</small>
+          </button>}
           {ready && <StaminaBar value={stamina} />}
           <SensitivityControl value={sensitivity} onChange={changeSensitivity} />
           <button className="primary" disabled={mode === "calibrating"} onClick={calibrate}>
             <Crosshair />{mode === "gyro" ? "Recenter" : mode === "calibrating" ? "Hold still" : "Calibrate"}
           </button>
           <div className="racket-actions">
-            <button type="button" className="text-button" disabled={!ready} onClick={pauseFromRacket}>
+            <button type="button" className="text-button" disabled={!ready} onClick={() => {
+              controls.reset();
+              pauseFromRacket();
+            }}>
               <Pause aria-hidden="true" />Pause
             </button>
             <button type="button" className="text-button" onClick={() => {
